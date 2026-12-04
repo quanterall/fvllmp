@@ -62,7 +62,7 @@ file carries a secret in clear.
    certificate's **fingerprint**: read it out to your partner **by phone or in person**, never over the channel the
    card went on.
 2. **Accept:** `maintenance/join.sh accept <their card>` checks their certificate and their Charter acceptance (the
-   same version), then asks for the first 8 characters of the fingerprint they read out. Only then does it trust
+   same version), then asks for the first 20 characters (five groups of four) of the fingerprint they read out. Only then does it trust
    their certificate and write a reply, with a member token encrypted to their certificate. Send them the reply.
 3. **Finish:** `maintenance/join.sh finish <their reply>` opens the token with your node's key, sets their node as a
    peer, switches the federation on, and restarts vllm-proxy (a few seconds).

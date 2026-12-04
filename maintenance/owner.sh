@@ -173,8 +173,9 @@ pin|pin-inspect)
     echo "  $2's owner: $(jget "$3" owner)"
     echo "  owner key fingerprint: $(sed 's/.\{4\}/& /g' <<<"$ofp")"
     if [[ -n ${FVLLMP_TYPED:-} ]]; then typed=$FVLLMP_TYPED
-    else read -r -p "Type the first 8 characters $2's owner read out to you: " typed; fi
-    [[ $(tr -d ' ' <<<"$typed" | tr 'A-F' 'a-f') == "${ofp:0:8}" ]] || _odie "not the same: nothing pinned"
+    else read -r -p "Type the first 20 characters (five groups of four) $2's owner read out to you: " typed; fi
+    # 20 hex characters (80 bits): 8 (32 bits) could be matched by a made-up key in about 2^32 tries
+    [[ $(tr -d ' ' <<<"$typed" | tr 'A-F' 'a-f') == "${ofp:0:20}" ]] || _odie "not the same: nothing pinned"
     if [[ -f $OD/owner.json ]]; then
         owner_sign "$consent" >/dev/null || _odie "the owner's consent is not signed: nothing pinned"
     fi

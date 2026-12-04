@@ -256,14 +256,14 @@ async function inspectCard(btn) {
       <p class="ok" style="font-size:.9em">✓ its certificate and its card match · ✓ its owner accepted the same charter (${esc(d.charter_accepted_by)}) ·
         ✓ it passes the federation on (${esc(d.release)})${d.owner ? " · ✓ its owner key is bound to it" : ""}</p>
       <p style="margin-top:8px">Their fingerprint: <span class="mono" style="font-size:1.05em">${esc(spaced(d.cert_sha256))}</span></p>
-      <label>Type the first 8 characters their owner read out to you</label>
-      <input id="typed" style="width:120px" class="mono"> <button class="primary" onclick="acceptCard(this)">Accept, with my owner key</button><span class="msg" id="accmsg"></span></div>`;
+      <label>Type the first 20 characters (five groups of four) their owner read out to you</label>
+      <input id="typed" style="width:260px" class="mono"> <button class="primary" onclick="acceptCard(this)">Accept, with my owner key</button><span class="msg" id="accmsg"></span></div>`;
     box.dataset.card = JSON.stringify(card); box.dataset.at = d.at; box.dataset.message = d.message; box.dataset.fp = d.cert_sha256;
   } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
 async function acceptCard(btn) {
   const box = $("#cardcheck"), m = $("#accmsg"), typed = $("#typed").value.replace(/\s/g, "").toLowerCase();
-  if (typed !== box.dataset.fp.slice(0, 8)) { m.textContent = "not the same: do not join until the fingerprints match"; m.className = "msg err"; return; }
+  if (typed !== box.dataset.fp.slice(0, 20)) { m.textContent = "not the same: do not join until the fingerprints match"; m.className = "msg err"; return; }
   try {
     const key = await askKey("Accept this node as a partner: your owner key signs your consent.");
     btn.disabled = true; m.textContent = "accepting…"; m.className = "msg dim";
@@ -287,14 +287,14 @@ async function inspectPin(btn) {
     const d = await api("owner/pin-inspect", {name, binding});
     box.innerHTML = `<div class="panel" style="background:var(--code-bg)"><p>${esc(d.owner)}, owner of <b>${esc(d.node)}</b> ✓ bound to the certificate pinned here</p>
       <p style="margin-top:6px">Owner key fingerprint: <span class="mono">${esc(spaced(d.owner_sha256))}</span></p>
-      <label>Type the first 8 characters ${esc(d.owner)} read out to you</label>
-      <input id="pintyped" style="width:120px" class="mono"> <button class="primary" onclick="pin(this)">Pin, with my owner key</button><span class="msg" id="pinmsg"></span></div>`;
+      <label>Type the first 20 characters (five groups of four) ${esc(d.owner)} read out to you</label>
+      <input id="pintyped" style="width:260px" class="mono"> <button class="primary" onclick="pin(this)">Pin, with my owner key</button><span class="msg" id="pinmsg"></span></div>`;
     Object.assign(box.dataset, {binding: JSON.stringify(binding), name, at: d.at, message: d.message, fp: d.owner_sha256});
   } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
 async function pin(btn) {
   const box = $("#pincheck"), m = $("#pinmsg"), typed = $("#pintyped").value.replace(/\s/g, "").toLowerCase();
-  if (typed !== box.dataset.fp.slice(0, 8)) { m.textContent = "not the same: nothing pinned"; m.className = "msg err"; return; }
+  if (typed !== box.dataset.fp.slice(0, 20)) { m.textContent = "not the same: nothing pinned"; m.className = "msg err"; return; }
   try {
     const key = await askKey("Pin this owner key: your owner key signs your consent.");
     btn.disabled = true;
@@ -431,14 +431,14 @@ async function inspectRotate(btn) {
     box.innerHTML = `<div class="panel" style="background:var(--code-bg)"><p><b>${esc(d.node)}</b> changes its key ✓ signed with the key pinned here
       ${d.owner_signed === "yes" ? "✓ and by its owner key" : ""}</p>
       <p style="margin-top:6px">New fingerprint: <span class="mono">${esc(spaced(d.new_cert_sha256))}</span></p>
-      <label>Type the first 8 characters their owner read out to you</label>
-      <input id="rottyped" class="mono" style="width:120px"> <button class="primary" onclick="acceptRotate(this)">Accept, with my owner key</button><span class="msg" id="ramsg"></span></div>`;
+      <label>Type the first 20 characters (five groups of four) their owner read out to you</label>
+      <input id="rottyped" class="mono" style="width:260px"> <button class="primary" onclick="acceptRotate(this)">Accept, with my owner key</button><span class="msg" id="ramsg"></span></div>`;
     Object.assign(box.dataset, {statement: JSON.stringify(statement), at: d.at, message: d.message, fp: d.new_cert_sha256});
   } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
 async function acceptRotate(btn) {
   const box = $("#rotcheck"), m = $("#ramsg"), typed = $("#rottyped").value.replace(/\s/g, "").toLowerCase();
-  if (typed !== box.dataset.fp.slice(0, 8)) { m.textContent = "not the same: nothing changed"; m.className = "msg err"; return; }
+  if (typed !== box.dataset.fp.slice(0, 20)) { m.textContent = "not the same: nothing changed"; m.className = "msg err"; return; }
   try {
     const key = await askKey("Accept this partner's key change: your owner key signs your consent.");
     btn.disabled = true;

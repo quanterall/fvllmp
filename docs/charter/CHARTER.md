@@ -1,6 +1,6 @@
-# Charter of the DGX federation
+# Charter of the FVLLMP federation
 
-*Version 2, draft of 2026-12-04; follows version 1 (2026-11-01). Based on the
+*Version 3, 2026-12-04; follows version 2 (2026-12-04) and version 1 (2026-11-01). Based on the
 Universal Declaration of Human Rights (UDHR, 1948). Every owner accepts it before their machine takes part, and it
 applies to all work on that machine: the owner's own projects as well as
 work from other owners.*
@@ -249,7 +249,11 @@ help for people in need.
 Not refused under P19: honest criticism, review and audit of such projects;
 studying and reporting on them; fair competition for funding.
 
-## Changes from version 1
+## Changes in version 3 (from version 2)
+
+- The title is now "Charter of the FVLLMP federation". Nothing else changed.
+
+## Changes in version 2 (from version 1)
 
 - P2 (no violence) becomes **absolute**: no owner can override a refusal
   under it. Incitement, terrorism, threats and torture have no legitimate

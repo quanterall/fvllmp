@@ -212,7 +212,7 @@ EOF
     echo "        $(tail -1 <<<"$out")"
     local theirs; theirs=$(ask "  2. The path of the card they sent you:")
     [[ -f $theirs ]] || die "no such file: $theirs"
-    echo "     Now they read you their fingerprint; type its first 8 characters when asked."
+    echo "     Now they read you their fingerprint; type its first 20 characters (five groups of four) when asked."
     in_repo "JOIN_OUT=/home/$U/fvllmp-join maintenance/join.sh accept $(printf %q "$theirs")" || die "not accepted (nothing changed)"
     local them; them=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["node"])' "$theirs")
     echo "  3. Send them your reply:  /home/$U/fvllmp-join/$me-to-$them.reply.json"

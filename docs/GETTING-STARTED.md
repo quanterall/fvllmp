@@ -82,7 +82,7 @@ how you reach each other's port 8402: a public address, or a VPN between you.
 1. The script writes your **card** (`/home/fvllmp/fvllmp-join/<your node>.card.json`). Send it to your partner by
    any channel: mail, a messenger, a USB stick. It holds no secret.
 2. **Read each other your fingerprints,** by phone or in person, never over the channel the cards went on.
-3. Give the script the path of **their card**; type the first 8 characters of the fingerprint they read you, and your
+3. Give the script the path of **their card**; type the first 20 characters (five groups of four) of the fingerprint they read you, and your
    passphrase. It checks their certificate and their signed Charter before it trusts anything.
 4. The script writes your **reply**; send it to them, and give the script the path of **their reply**. Your nodes now
    trust each other.

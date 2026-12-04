@@ -74,7 +74,9 @@ Rights. Every owner signs it, and a member node checks each request against it.
 until its owner allows it. How the federation works: [docs/FEDERATION-DESIGN.md](docs/FEDERATION-DESIGN.md) (the
 design), [docs/FEDERATION.md](docs/FEDERATION.md) (operating it), [docs/JOINING.md](docs/JOINING.md) (joining, step
 by step), [docs/TASKS-INTERFACE.md](docs/TASKS-INTERFACE.md) (tasks for your own applications),
-[docs/LAB-NODE.md](docs/LAB-NODE.md) (the installer's stages).
+[docs/LAB-NODE.md](docs/LAB-NODE.md) (the installer's stages),
+[docs/UPGRADE.md](docs/UPGRADE.md) (upgrading and rolling back), [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) (what
+is protected, by cryptography or by a model's judgement).
 
 **On an existing installation,** `./deploy.sh` (as the `fvllmp` user, in `/home/fvllmp/dgx-spark`) rebuilds and
 restarts what changed. It is staged and idempotent: each stage waits until its services are healthy, so a failure

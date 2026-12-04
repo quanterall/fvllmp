@@ -61,6 +61,10 @@ get_env() { [[ -f .env ]] && sed -n "s/^$1=//p" .env | tail -1; }
 name_ok() { [[ $1 =~ ^[a-z0-9][a-z0-9-]{1,30}$ ]] || die "node name: 2-31 lowercase letters, digits, '-' ($1)"; }
 fp() { openssl x509 -in "$1" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d : | tr 'A-F' 'a-f'; }
 spaced() { sed 's/.\{4\}/& /g; s/ $//' <<<"$1"; }
+# How much of a fingerprint the owner types back: 20 hex characters (80 bits),
+# five groups of four. 8 (32 bits) let someone who controls the channel a card
+# travels on make a certificate with the same first 8 in about 2^32 tries.
+FP_TYPED=20
 tty_needed() { [[ -t 0 ]] || die "$1 is the owner's own decision: run it in a terminal"; }
 
 # The charter's identity, as federation.sh computes it.
@@ -252,9 +256,9 @@ PY
     echo
     echo "Compare it with the fingerprint $them's owner read out to you, by phone or in person."
     if [[ -n ${FVLLMP_TYPED:-} ]]; then typed=$FVLLMP_TYPED
-    else read -r -p "Type the first 8 characters they read out (or anything else to stop): " typed; fi
+    else read -r -p "Type the first 20 characters (five groups of four) they read out (or anything else to stop): " typed; fi
     typed=$(tr -d ' ' <<<"$typed" | tr 'A-F' 'a-f')
-    [[ $typed == "${cfp:0:8}" ]] || die "not the same: nothing changed. Do not join until the fingerprints match."
+    [[ $typed == "${cfp:0:$FP_TYPED}" ]] || die "not the same: nothing changed. Do not join until the fingerprints match."
     if [[ -f $FEDDIR/owner/owner.json ]]; then
         owner_sign "$consent" >/dev/null || die "the owner's consent is not signed: nothing changed"
     fi
@@ -406,9 +410,9 @@ rotate-accept|rotate-inspect)
     echo "            $(spaced "$new")"
     echo
     if [[ -n ${FVLLMP_TYPED:-} ]]; then typed=$FVLLMP_TYPED
-    else read -r -p "Type the first 8 characters $them's owner read out to you (or anything else to stop): " typed; fi
+    else read -r -p "Type the first 20 characters (five groups of four) $them's owner read out to you (or anything else to stop): " typed; fi
     typed=$(tr -d ' ' <<<"$typed" | tr 'A-F' 'a-f')
-    [[ $typed == "${new:0:8}" ]] || die "not the same: nothing changed."
+    [[ $typed == "${new:0:$FP_TYPED}" ]] || die "not the same: nothing changed."
     if [[ -f $FEDDIR/owner/owner.json ]]; then
         owner_sign "$consent" >/dev/null || die "the owner's consent is not signed: nothing changed"
     fi

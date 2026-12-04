@@ -74,7 +74,7 @@ PY
     echo "FVLLMP_RELEASE_URL=https://127.0.0.1:$port/release/current" >> "$d/.env"
     for _ in $(seq 1 30); do curl -fsSk -o /dev/null "https://127.0.0.1:$port/release/current/RELEASE.json" 2>/dev/null && break; sleep 0.2; done
 }
-fp8() { openssl x509 -in "$T/$1/vllm_proxy_otp/federation/tls/node.crt" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d : | tr 'A-F' 'a-f' | cut -c1-8; }
+fp8() { openssl x509 -in "$T/$1/vllm_proxy_otp/federation/tls/node.crt" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d : | tr 'A-F' 'a-f' | cut -c1-20; }
 peer_token() { sed -n "s/.*name => <<\"$2\">>.*token => <<\"\([0-9a-f]*\)\">>.*/\1/p" "$T/$1/vllm_proxy_otp/federation/peers.config"; }
 member_hash() { sed -n "s/.*name => <<\"$2\">>, token_sha256 => <<\"\([0-9a-f]*\)\">>.*/\1/p" "$T/$1/vllm_proxy_otp/federation/members.config"; }
 
@@ -108,6 +108,7 @@ refuses "a card holds no secret (no token, no key)" grep -qiE 'PRIVATE KEY|token
 echo "accept: what must be refused"
 A=$T/lab-a/out/lab-a.card.json B=$T/lab-b/out/lab-b.card.json
 refuses "a wrong fingerprint typed" as_owner lab-a "00000000\n" maintenance/join.sh accept "$B"
+refuses "only the first 8 characters typed, though right (32 bits: too few)" as_owner lab-a "$(fp8 lab-b | cut -c1-8)\n" maintenance/join.sh accept "$B"
 check  "  ... and nothing changed" test ! -e "$T/lab-a/vllm_proxy_otp/federation/tls/peers/lab-b.crt"
 python3 -c "import json,sys;c=json.load(open(sys.argv[1]));c['charter']['accepted_by']='Someone Else';json.dump(c,open(sys.argv[2],'w'))" "$B" "$T/forged.json"
 refuses "a card whose charter acceptance was altered" as_owner lab-a "$(fp8 lab-b)\n" maintenance/join.sh accept "$T/forged.json"
@@ -189,7 +190,7 @@ check "  ... and lab-a serves it" curl -fsSk -o /dev/null "https://127.0.0.1:$PO
 
 echo "pinning an owner key by hand (owner.sh pin, for a node joined before owner keys): its checks"
 OB=$T/lab-b/vllm_proxy_otp/federation/owner/owner.json
-OBFP=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['owner_sha256'][:8])" "$OB")
+OBFP=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['owner_sha256'][:20])" "$OB")
 refuses "pin: a wrong fingerprint read out" as_owner lab-a "00000000\n" maintenance/owner.sh pin lab-b "$OB"
 python3 -c "import json,sys;b=json.load(open(sys.argv[1]));b['node']='lab-a';json.dump(b,open(sys.argv[2],'w'))" "$OB" "$T/ob-other.json"
 refuses "pin: a binding for another node" as_owner lab-a "$OBFP\n" maintenance/owner.sh pin lab-b "$T/ob-other.json"
@@ -215,14 +216,14 @@ sig = subprocess.run(["openssl", "dgst", "-sha256", "-sign", sys.argv[3]], input
 st["signature"] = base64.b64encode(sig).decode()
 json.dump(st, open(sys.argv[2], "w"))
 PY
-refuses "a key change not signed by the pinned key" as_owner lab-b "${NEWA:0:8}\n" maintenance/join.sh rotate-accept "$T/forged-rot.json"
+refuses "a key change not signed by the pinned key" as_owner lab-b "${NEWA:0:20}\n" maintenance/join.sh rotate-accept "$T/forged-rot.json"
 refuses "a key change with a wrong fingerprint read out" as_owner lab-b "00000000\n" maintenance/join.sh rotate-accept "$ST"
 python3 -c "import json,sys;s=json.load(open(sys.argv[1]));s.pop('owner_signature',None);json.dump(s,open(sys.argv[2],'w'))" "$ST" "$T/noowner-rot.json"
-refuses "a key change signed by the node key alone (owner key pinned)" as_owner lab-b "${NEWA:0:8}\\n" maintenance/join.sh rotate-accept "$T/noowner-rot.json"
+refuses "a key change signed by the node key alone (owner key pinned)" as_owner lab-b "${NEWA:0:20}\\n" maintenance/join.sh rotate-accept "$T/noowner-rot.json"
 check  "  ... and nothing changed" test ! -e "$TB/peers/lab-a.next.crt"
 python3 -c "import json,sys;s=json.load(open(sys.argv[1]));s['old_cert_sha256']='0'*64;json.dump(s,open(sys.argv[2],'w'))" "$ST" "$T/otherold.json"
-refuses "a key change about another certificate" as_owner lab-b "${NEWA:0:8}\n" maintenance/join.sh rotate-accept "$T/otherold.json"
-as_owner lab-b "${NEWA:0:8}\npw-b-1\n" maintenance/join.sh rotate-accept "$ST" >/dev/null 2>&1
+refuses "a key change about another certificate" as_owner lab-b "${NEWA:0:20}\n" maintenance/join.sh rotate-accept "$T/otherold.json"
+as_owner lab-b "${NEWA:0:20}\npw-b-1\n" maintenance/join.sh rotate-accept "$ST" >/dev/null 2>&1
 check "lab-b trusts lab-a's new certificate beside the old one" test -f "$TB/peers/lab-a.next.crt" -a -f "$TB/peers/lab-a.crt"
 check "lab-b's gate maps both certificates to lab-a" test "$(grep -c ' lab-a;' "$TB/cert-members.map")" = 2
 refuses "rotate-finish with a wrong passphrase" as_owner lab-a "yes\nnot-the-pass\n" maintenance/join.sh rotate-finish

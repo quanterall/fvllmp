@@ -1,4 +1,4 @@
-# DGX federation
+# The FVLLMP federation
 
 DGX Sparks, each running the full FVLLMP stack, lend each other GPU time
 when one of them is full. The examples are the first two nodes, DGX-A and

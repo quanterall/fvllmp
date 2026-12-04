@@ -9,6 +9,9 @@ Tell us what you found, how to reproduce it, and which commit. We'll answer with
 before anything is disclosed. A problem in the federation's protocols affects every node, so please give the other
 owners time to update.
 
+The full picture, against whom and by what (cryptography, or a language model's judgement), with the open findings:
+[docs/THREAT-MODEL.md](docs/THREAT-MODEL.md).
+
 ## What a node protects, by default
 
 - **Every model request needs a token.** pearl (:8500) checks a client token on every request except `GET /health`;

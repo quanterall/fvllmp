@@ -121,7 +121,7 @@ done
 # their charter acceptances' owner signatures are checked against them.
 pin_owner() {   # pin_owner <who> <partner>
     local who=$1 p=$2 fp
-    fp=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["owner_sha256"][:8])' "$WORK/$p/vllm_proxy_otp/federation/owner/owner.json")
+    fp=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["owner_sha256"][:20])' "$WORK/$p/vllm_proxy_otp/federation/owner/owner.json")
     ( cd "$WORK/$who" && printf '%s\npw-%s-12\n' "$fp" "$who" | PATH="$WORK/bin:$PATH" \
         script -qec "OWNER_KEY=$WORK/$who/owner.key maintenance/owner.sh pin dgx-$p $WORK/$p/vllm_proxy_otp/federation/owner/owner.json" /dev/null ) >/dev/null
     [[ -f $WORK/$who/vllm_proxy_otp/federation/tls/peers/dgx-$p.owner.json ]] || { echo "pinning $p's owner on $who failed"; exit 1; }

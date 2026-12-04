@@ -174,14 +174,14 @@ ok("inspect: their node, their fingerprint, what to sign; nothing changed", d.no
 ok("accept with a wrong fingerprint typed: refused",
    (await call("join/accept", {card: theirs, at: d.at, typed: "00000000", signature: await OC.sign(sk, d.message)})).code === 422);
 ok("accept signed by another key: refused",
-   (await call("join/accept", {card: theirs, at: d.at, typed: PFP.slice(0, 8), signature: await OC.sign(otherKey, d.message)})).code === 422);
+   (await call("join/accept", {card: theirs, at: d.at, typed: PFP.slice(0, 20), signature: await OC.sign(otherKey, d.message)})).code === 422);
 ok("  ... and nothing changed", !existsSync(T + "/node/vllm_proxy_otp/federation/tls/peers/lab-p.crt"));
-const a = await call("join/accept", {card: theirs, at: d.at, typed: PFP.slice(0, 8), signature: await OC.sign(sk, d.message)});
+const a = await call("join/accept", {card: theirs, at: d.at, typed: PFP.slice(0, 20), signature: await OC.sign(sk, d.message)});
 ok("accept with the owner's consent: the reply for the partner", a.code === 200 && a.j.reply && a.j.reply.to === "lab-p");
 writeFileSync(T + "/lab-o-to-lab-p.reply.json", JSON.stringify(a.j.reply));
 // lab-p's owner accepts lab-o's card on the command line, and makes the reply for lab-o
 const ofp = execFileSync("openssl", ["x509", "-in", T + "/node/vllm_proxy_otp/federation/tls/node.crt", "-noout", "-fingerprint", "-sha256"]).toString().split("=")[1].replace(/:/g, "").trim().toLowerCase();
-execFileSync("bash", ["-c", `cd '${P}' && printf '%s\\npw-p-1\\n' '${ofp.slice(0, 8)}' | script -qec "JOIN_OUT=${P}/out OWNER_KEY=${P}/owner.key maintenance/join.sh accept ${T}/lab-o.card.json" /dev/null >/dev/null 2>&1; true`]);
+execFileSync("bash", ["-c", `cd '${P}' && printf '%s\\npw-p-1\\n' '${ofp.slice(0, 20)}' | script -qec "JOIN_OUT=${P}/out OWNER_KEY=${P}/owner.key maintenance/join.sh accept ${T}/lab-o.card.json" /dev/null >/dev/null 2>&1; true`]);
 const back = JSON.parse(readFileSync(P + "/out/lab-p-to-lab-o.reply.json", "utf8"));
 ok("finish with the partner's reply", (await call("join/finish", {reply: back})).code === 200);
 let s = (await call("state")).j;
@@ -193,9 +193,9 @@ execFileSync("rm", ["-f", T + "/node/vllm_proxy_otp/federation/tls/peers/lab-p.o
 const pi = (await call("owner/pin-inspect", {name: "lab-p", binding: pb})).j;
 ok("pin-inspect: the owner and the fingerprint", pi.owner === "Owner P" && pi.owner_sha256 === pb.owner_sha256);
 ok("pin signed by another key: refused",
-   (await call("owner/pin", {name: "lab-p", binding: pb, at: pi.at, typed: pb.owner_sha256.slice(0, 8), signature: await OC.sign(otherKey, pi.message)})).code === 422);
+   (await call("owner/pin", {name: "lab-p", binding: pb, at: pi.at, typed: pb.owner_sha256.slice(0, 20), signature: await OC.sign(otherKey, pi.message)})).code === 422);
 ok("pin with the owner's consent",
-   (await call("owner/pin", {name: "lab-p", binding: pb, at: pi.at, typed: pb.owner_sha256.slice(0, 8), signature: await OC.sign(sk, pi.message)})).code === 200
+   (await call("owner/pin", {name: "lab-p", binding: pb, at: pi.at, typed: pb.owner_sha256.slice(0, 20), signature: await OC.sign(sk, pi.message)})).code === 200
    && existsSync(T + "/node/vllm_proxy_otp/federation/tls/peers/lab-p.owner.json"));
 
 console.log(`\nowner_agent (joining, pinning): ${pass} passed, ${fail} failed`);
@@ -279,7 +279,7 @@ ok("statement with the owner's signature, for the partners", st.code === 200 && 
 ok("state: a key change under way", (await call("state")).j.rotation_pending === true);
 // lab-p's owner accepts it on the command line
 require_write(T + "/lab-o.rotation.json", st.j.statement);
-sh(`cd '${P}' && printf '%s\\npw-p-1\\n' '${rm.new_cert_sha256.slice(0, 8)}' | script -qec "OWNER_KEY=${P}/owner.key maintenance/join.sh rotate-accept ${T}/lab-o.rotation.json" /dev/null >/dev/null 2>&1; true`);
+sh(`cd '${P}' && printf '%s\\npw-p-1\\n' '${rm.new_cert_sha256.slice(0, 20)}' | script -qec "OWNER_KEY=${P}/owner.key maintenance/join.sh rotate-accept ${T}/lab-o.rotation.json" /dev/null >/dev/null 2>&1; true`);
 ok("the partner accepted it", existsSync(P + "/vllm_proxy_otp/federation/tls/peers/lab-o.next.crt"));
 const fm = (await call("rotate/finish-message", {})).j;
 ok("finish: what the owner signs", fm.message === `fvllmp-rotate-finish|lab-o|${rm.new_cert_sha256}|${fm.at}`);
@@ -298,9 +298,9 @@ ok("inspect: lab-p, its new fingerprint, signed by its owner too", ri.node === "
 ok("accept with a wrong fingerprint typed: refused",
    (await call("rotate/accept", {statement: pst, at: ri.at, typed: "00000000", signature: await OC.sign(sk, ri.message)})).code === 422);
 ok("accept signed by another key: refused",
-   (await call("rotate/accept", {statement: pst, at: ri.at, typed: PNEW.slice(0, 8), signature: await OC.sign(otherKey, ri.message)})).code === 422);
+   (await call("rotate/accept", {statement: pst, at: ri.at, typed: PNEW.slice(0, 20), signature: await OC.sign(otherKey, ri.message)})).code === 422);
 ok("  ... and nothing changed", !existsSync(TLS + "/peers/lab-p.next.crt"));
-ok("accept with the owner's consent", (await call("rotate/accept", {statement: pst, at: ri.at, typed: PNEW.slice(0, 8), signature: await OC.sign(sk, ri.message)})).code === 200
+ok("accept with the owner's consent", (await call("rotate/accept", {statement: pst, at: ri.at, typed: PNEW.slice(0, 20), signature: await OC.sign(sk, ri.message)})).code === 200
    && existsSync(TLS + "/peers/lab-p.next.crt"));
 ok("state: lab-p's key change pending", (await call("state")).j.partners.some((p) => p.name === "lab-p" && p.key_change_pending));
 ok("a bad name for done: refused", (await call("rotate/done", {name: "../x"})).code === 400);

@@ -108,7 +108,7 @@ maintenance/join.sh accept <their card>
 It checks, before anything changes:
 - the certificate, and that it is for the node the card names;
 - that their owner accepted **the same charter version**, signed with that certificate;
-- the fingerprint: the owner types the first 8 characters the other owner read out. If they differ, nothing changes.
+- the fingerprint: the owner types the first 20 characters (five groups of four) the other owner read out. If they differ, nothing changes.
 
 Then it trusts their certificate and makes a member token for their node. It writes `~/fvllmp-join/<me>-to-<them>.reply.json`, with the token **encrypted to their certificate** and signed with this node's key. Send it to the other owner: only their node can open it.
 
