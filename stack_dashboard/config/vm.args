@@ -1,0 +1,26 @@
+## VM arguments for stack_dashboard
+
+# Node name (local mode only, no networking)
+-sname stack_dashboard
+
+# Disable kernel polling
+-kernel polling false
+
+# Reasonable error logger verbosity
++A 4
+
+# Don't set a limit on the number of async threads
++A 256
+
+# EVM scheduler thread pool size — stack_dashboard is I/O bound (HTTP proxy),
+# so use more schedulers than the default to avoid contention
++S 4:4
+
+# Enable high-resolution clock for timing
++c true
+
+# Reduce startup verbosity (production-ready)
+-boot_var ERTS_LIB_DIR erts-13.2.2.5/lib
+
+# Crash dump to /tmp rather than cwd (container-friendly)
+-env ERL_CRASH_DUMP /tmp/erl_crash_stack_dashboard.dump

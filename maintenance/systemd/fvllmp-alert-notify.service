@@ -1,0 +1,9 @@
+[Unit]
+Description=Send this DGX's alerts to its owner (email via a local mail server, ntfy); notice reboots
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+User=fvllmp
+ExecStart=/usr/bin/python3 /home/fvllmp/dgx-spark/maintenance/alert_notify.py
+TimeoutStartSec=120

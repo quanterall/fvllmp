@@ -1,0 +1,2 @@
+-name hybrid_memory_proxy@127.0.0.1
+-setcookie hybrid_memory_proxy_secret

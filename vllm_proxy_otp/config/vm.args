@@ -1,0 +1,40 @@
+## Node name
+## -sname (short name) is more reliable than -name under systemd:
+## -name requires full FQDN resolution + epmd on a well-known port and
+## has been known to cause status=1/FAILURE on startup if the hostname
+## doesn't resolve to itself or epmd isn't already running.
+## The release `stop` command uses Erlang distribution to talk to the
+## running node, so -sname must still be consistent between ExecStart and
+## ExecStop — both use the same release binary so this is automatic.
+-sname vllm_proxy
+-setcookie vllm_proxy_secret
+
+## Scheduler — use all cores.
+## +S auto:auto is not valid OTP syntax and causes "bad amount of schedulers"
+## on startup. The correct form is +S N (integer) or omit entirely to let
+## the BEAM auto-detect from nproc. DGX Spark GB10 has 20 ARM cores:
++S 20
+
+## Async thread pool for I/O
++A 64
+
+## Large process heap for JSON/binary heavy workloads
++hms 4096
+
+## Increase atom table (many JSON keys)
++t 131072
+
+## Enable SMP
+-smp enable
+
+## Kernel poll for scalable I/O
++K true
+
+## Max ports (each gun connection uses one)
+-env ERL_MAX_PORTS 65536
+
+## Crash dump location
+-env ERL_CRASH_DUMP /tmp/vllm_proxy_erl_crash.dump
+
+## Heartbeat (uncomment for production)
+## -heart

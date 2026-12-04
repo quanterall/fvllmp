@@ -1,0 +1,2 @@
+# A site's own gate servers are mounted here by its compose override
+# (none on a lab node). This file keeps the directory, which the mount needs.

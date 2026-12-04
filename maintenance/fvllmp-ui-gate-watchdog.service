@@ -1,0 +1,8 @@
+[Unit]
+Description=Start the FVLLMP login gate (ui-gate) if it is not running
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/fvllmp-ui-gate-watchdog

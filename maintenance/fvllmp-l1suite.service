@@ -1,0 +1,10 @@
+[Unit]
+Description=FVLLMP L1 suite: check and measure every L1 part, alert on a failing check (docs/L1-SUITE.md)
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+User=fvllmp
+ExecStart=/home/fvllmp/dgx-spark/maintenance/l1watch.sh
+TimeoutStartSec=1500
+Nice=10

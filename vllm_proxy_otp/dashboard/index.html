@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>vLLM Proxy Dashboard</title>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/recharts@2.10.0/dist/Recharts.js"></script>
+    <style>
+        /* Include DashboardStyles.css content here, or link to external */
+        :root {
+            --primary: #3b82f6;
+            --success: #10b981;
+            --warning: #f59e0b;
+            --danger: #ef4444;
+            --gray-900: #111827;
+            --gray-800: #1f2937;
+            --gray-700: #374151;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, var(--gray-900) 0%, var(--gray-800) 100%);
+            color: #f3f4f6;
+            min-height: 100vh;
+        }
+        /* Add all CSS from DashboardStyles.css here */
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    
+    <script>
+        // Simplified React Dashboard Component
+        // For production, use a bundled version via webpack/vite
+        
+        const { useState, useEffect } = React;
+        const { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } = Recharts;
+
+        function Dashboard() {
+            const [metrics, setMetrics] = useState(null);
+            const [projects, setProjects] = useState([]);
+            const [peers, setPeers] = useState([]);
+            const [selectedTab, setSelectedTab] = useState('overview');
+            const [reserve, setReserve] = useState(20);
+            const [loading, setLoading] = useState(true);
+
+            useEffect(() => {
+                const interval = setInterval(fetchMetrics, 3000);
+                fetchMetrics();
+                return () => clearInterval(interval);
+            }, []);
+
+            const fetchMetrics = async () => {
+                try {
+                    const res = await fetch('http://localhost:8002/metrics');
+                    const data = await res.json();
+                    setMetrics(data);
+                    setLoading(false);
+                } catch (err) {
+                    console.error('Failed to fetch metrics:', err);
+                }
+            };
+
+            if (loading) {
+                return React.createElement('div', { style: { padding: '32px', textAlign: 'center' } }, 
+                    'Loading vLLM Proxy Dashboard...'
+                );
+            }
+
+            return React.createElement('div', { style: { backgroundColor: '#111827', color: '#f3f4f6', minHeight: '100vh' } },
+                React.createElement('div', { style: { padding: '24px', borderBottom: '1px solid #374151' } },
+                    React.createElement('h1', {}, '🚀 vLLM Proxy Control Center'),
+                    React.createElement('p', {}, metrics ? `Active Requests: ${metrics.scheduler?.in_flight_total || 0}/${metrics.scheduler?.max_concurrent || 2}` : 'Loading...')
+                ),
+                React.createElement('div', { style: { padding: '24px' } },
+                    React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '16px' } },
+                        React.createElement('div', { style: { background: 'rgba(255,255,255,0.05)', padding: '16px', borderRadius: '8px' } },
+                            React.createElement('h3', {}, 'Active Sessions'),
+                            React.createElement('div', { style: { fontSize: '24px', fontWeight: 'bold' } }, 
+                                metrics?.session_count || 0
+                            )
+                        ),
+                        React.createElement('div', { style: { background: 'rgba(255,255,255,0.05)', padding: '16px', borderRadius: '8px' } },
+                            React.createElement('h3', {}, 'Total Requests'),
+                            React.createElement('div', { style: { fontSize: '24px', fontWeight: 'bold' } }, 
+                                metrics?.stats?.requests || 0
+                            )
+                        ),
+                        React.createElement('div', { style: { background: 'rgba(255,255,255,0.05)', padding: '16px', borderRadius: '8px' } },
+                            React.createElement('h3', {}, 'Federation Reserve'),
+                            React.createElement('div', { style: { fontSize: '24px', fontWeight: 'bold' } }, 
+                                `${reserve}%`
+                            )
+                        )
+                    )
+                ),
+                React.createElement('div', { style: { padding: '24px', textAlign: 'center', color: '#9ca3af' } },
+                    React.createElement('p', {}, 
+                        'For the full interactive dashboard with Recharts visualizations, deploy via React/Webpack.'
+                    ),
+                    React.createElement('p', {}, 
+                        React.createElement('a', { href: '/dashboard-full.html', style: { color: '#3b82f6', textDecoration: 'none' } }, 
+                            'View Full Dashboard'
+                        )
+                    )
+                )
+            );
+        }
+
+        ReactDOM.render(React.createElement(Dashboard), document.getElementById('root'));
+    </script>
+</body>
+</html>

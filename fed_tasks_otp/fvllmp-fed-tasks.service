@@ -1,0 +1,28 @@
+# The federation task runner (docs/TASKS-DESIGN.md, fed_tasks_otp/README.md):
+# an OTP release run as its own user, with its own rootless Docker. Listens
+# on loopback only, behind the gate's :8402 (step T3).
+[Unit]
+Description=FVLLMP federation tasks (GA4GH TES subset) for other parties' work
+After=network-online.target
+
+[Service]
+User=fed-tasks
+Group=fed-tasks
+# /srv/fed-tasks/env (written by install.sh): the user's rootless Docker, this
+# node's config and vm.args (loopback-only distribution, its own cookie), and
+# epmd on loopback.
+EnvironmentFile=/srv/fed-tasks/env
+Environment=HOME=/srv/fed-tasks
+WorkingDirectory=/srv/fed-tasks
+ExecStart=/srv/fed-tasks/rel/bin/fed_tasks foreground
+Restart=on-failure
+RestartSec=5
+MemoryMax=2G
+TasksMax=512
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/fed-tasks
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,20 @@
+{application, pearl_erl, [
+    {description, "erlang-pearl: semantic router between agents, memory backends, and vllm_proxy"},
+    {vsn, "0.1.0"},
+    {registered, [pearl_sup, pearl_targets, pearl_stats]},
+    {mod, {pearl_app, []}},
+    {applications, [
+        kernel,
+        stdlib,
+        inets,
+        ssl,
+        crypto,
+        cowboy,
+        gun,
+        jiffy
+    ]},
+    {env, []},
+    {modules, []},
+    {licenses, ["Proprietary"]},
+    {links, []}
+]}.

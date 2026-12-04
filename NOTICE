@@ -1,0 +1,33 @@
+FVLLMP
+Copyright 2026 Quanterall
+
+Licensed under the Apache License, Version 2.0 (LICENSE). FVLLMP's own code is
+Quanterall's. The third-party software it uses keeps its own copyright and
+licence, as listed below.
+
+Software a node runs, unmodified, each in its own container
+(docker-compose.yml), under its own licence:
+
+  vLLM (vllm/vllm-openai)                   Apache-2.0      https://github.com/vllm-project/vllm
+  FalkorDB (falkordb/falkordb)              SSPL-1.0        https://github.com/FalkorDB/FalkorDB
+    Used as a separate, unmodified database server. FVLLMP neither contains
+    nor modifies its code, and does not offer it as a service to others.
+  FalkorDB Browser (falkordb/falkordb-browser)               https://github.com/FalkorDB/falkordb-browser
+  Letta (letta/letta)                       Apache-2.0      https://github.com/letta-ai/letta
+  mem0 and OpenMemory (mem0/openmemory-*)   Apache-2.0      https://github.com/mem0ai/mem0
+  LightRAG (ghcr.io/hkuds/lightrag)         MIT             https://github.com/HKUDS/LightRAG
+  Qdrant (qdrant/qdrant)                    Apache-2.0      https://github.com/qdrant/qdrant
+  Eclipse Mosquitto (eclipse-mosquitto)     EPL-2.0/EDL-1.0 https://github.com/eclipse/mosquitto
+  ntfy (binwiederhier/ntfy)                 Apache-2.0/GPL-2.0 https://github.com/binwiederhier/ntfy
+  nginx (nginx)                             BSD-2-Clause    https://nginx.org
+  codebase-memory-mcp (code graph, optional, a site's service)
+
+Models, downloaded by each node from Hugging Face at the commits pinned in
+installer/models.lock, under their own licences (the Qwen models and
+nomic-embed-text: Apache-2.0). They are not part of this repository.
+
+Erlang/OTP libraries, fetched by rebar3 (rebar.lock in each application):
+cowboy, ranch, cowlib, gun (ISC); jiffy, jsx (MIT); recon (BSD-3-Clause).
+
+Python packages the memory backends' images install are listed in their
+Dockerfiles and requirements files, each under its own licence.

@@ -1,0 +1,9 @@
+# The models a lab node downloads (installer/install.sh, stage "models").
+# Each is pinned to a Hugging Face repository AND a commit, so every lab runs
+# the same weights as DGX-B. Changing a line is a release change.
+#
+# dir (under MODEL_PATH)       repo                                  revision (commit)                          GB  role
+qwen3-coder-next-nvfp4         RedHatAI/Qwen3-Coder-Next-NVFP4       27a8f16f463b9a13c91c332c40cf93e09717347e   45  coder
+Qwen3-VL-32B-Instruct-AWQ      QuantTrio/Qwen3-VL-32B-Instruct-AWQ   c2d44b1376c73fa120fdb4e216c2ef61c1945498   20  vision
+guard/Qwen3Guard-Gen-4B        Qwen/Qwen3Guard-Gen-4B                6ec42827da0c1ff11e7a49dc269d2e810d27e108    9  guard
+nomic-embed-text               nomic-ai/nomic-embed-text-v1.5        e9b6763023c676ca8431644204f50c2b100d9aab    3  embedder

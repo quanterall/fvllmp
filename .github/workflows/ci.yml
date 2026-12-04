@@ -1,0 +1,60 @@
+# What runs on every push and pull request: each Erlang application's unit
+# tests, and the federation's shell suites that need no GPU and no Docker
+# (joining, the charter's chain and authority, releases, the installer's
+# pieces, the Owner page). The models, the images and a whole node are
+# tested on a DGX Spark (docs/LAB-NODE.md, tests/l1/l1_suite.py).
+name: ci
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [pearl_erl, vllm_proxy_otp, fed_tasks_otp, stack_dashboard]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "27"
+          rebar3-version: "3.24"
+      - name: eunit
+        working-directory: ${{ matrix.app }}
+        run: rebar3 eunit
+
+  scripts:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: every shell script parses
+        run: for f in setup.sh deploy.sh installer/*.sh maintenance/*.sh tests/*/run.sh; do bash -n "$f" || exit 1; done
+
+  federation:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "27"
+          rebar3-version: "3.24"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: tools the suites use
+        run: sudo apt-get install -y -q bsdutils openssl jq
+      - name: joining
+        run: bash tests/join/run.sh
+      - name: the charter's chain
+        run: bash tests/charter_chain/run.sh
+      - name: releases
+        run: bash tests/release/run.sh
+      - name: the installer's pieces
+        run: bash tests/installer/run.sh
+      - name: the Owner page
+        run: bash tests/owner_agent/run.sh

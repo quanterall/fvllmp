@@ -1,0 +1,136 @@
+# The federation over TLS (docs/FEDERATION.md, "TLS between owners").
+#
+# maintenance/federation.sh tls trust copies this to federation-tls.conf
+# (gitignored) once this DGX has its own certificate and trusts at least one
+# other; `tls untrust` of the last one removes it again. Without it nothing
+# listens here.
+#
+# No certificate authority: tls/trusted.pem is exactly the self-signed
+# certificates of the DGXs this owner agreed to federate with, and
+# tls/cert-members.map names each by its fingerprint. A caller is let
+# through only if
+#   - it shows one of those certificates (the TLS handshake fails otherwise),
+#   - and its X-Proxy-Auth is the member token issued to that same DGX
+#     (federation.sh member add): one member's token with another member's
+#     certificate is refused.
+# vllm-proxy then checks the token again, as on :8002.
+server {
+    listen 8402 ssl; listen [::]:8402 ssl;
+    # HTTP/2: a peer keeps one connection open and runs its polls, requests
+    # and alerts on it as streams (vllm_peer_conn), instead of a TLS
+    # handshake for each.
+    http2 on;
+    ssl_certificate        /etc/nginx/fedtls/node.crt;
+    ssl_certificate_key    /etc/nginx/fedtls/node.key;
+    ssl_protocols          TLSv1.3;
+    ssl_client_certificate /etc/nginx/fedtls/trusted.pem;
+    ssl_verify_client      on;
+    ssl_verify_depth       1;
+
+    location ~ ^/(v1/|scheduler$) {
+        if ($fvllmp_fed_tls_ok != 1) {
+            return 403 "Not a member with this certificate.\n";
+        }
+        proxy_pass http://127.0.0.1:18002;
+    }
+    # A partner's urgent signal for emergency reserve slots
+    # (vllm_federation_burst): only POST.
+    location = /federation/burst {
+        if ($fvllmp_fed_tls_ok != 1) {
+            return 403 "Not a member with this certificate.\n";
+        }
+        limit_except POST { deny all; }
+        client_max_body_size 4k;
+        proxy_pass http://127.0.0.1:18002;
+    }
+    # Relayed requests (vllm_relay_forward, docs/RELAY-DESIGN.md): sealed
+    # bytes a relay cannot read, streamed both ways; only POST, only partners.
+    location = /federation/relay {
+        if ($fvllmp_fed_tls_ok != 1) {
+            return 403 "Not a member with this certificate.\n";
+        }
+        limit_except POST { deny all; }
+        client_max_body_size 16m;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
+        proxy_http_version 1.1;
+        proxy_pass http://127.0.0.1:18002;
+    }
+    # A partner behind NAT's channel (vllm_callback): its long poll, and the
+    # answers it streams back; only POST, only partners.
+    location ~ ^/federation/callback(/[0-9a-f]+)?$ {
+        if ($fvllmp_fed_tls_ok != 1) {
+            return 403 "Not a member with this certificate.\n";
+        }
+        limit_except POST { deny all; }
+        client_max_body_size 64m;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
+        proxy_http_version 1.1;
+        proxy_pass http://127.0.0.1:18002;
+    }
+    # Messages from a partner DGX (vllm_messages): only POST, only partners.
+    location = /federation/messages {
+        if ($fvllmp_fed_tls_ok != 1) {
+            return 403 "Not a member with this certificate.\n";
+        }
+        limit_except POST { deny all; }
+        client_max_body_size 256k;
+        proxy_http_version 1.1;
+        proxy_pass http://127.0.0.1:18002;
+    }
+    # Route searches for messages, and their answers (vllm_route_search):
+    # only POST, only partners.
+    location ~ ^/federation/route-(search|found)$ {
+        if ($fvllmp_fed_tls_ok != 1) {
+            return 403 "Not a member with this certificate.\n";
+        }
+        limit_except POST { deny all; }
+        client_max_body_size 128k;
+        proxy_http_version 1.1;
+        proxy_pass http://127.0.0.1:18002;
+    }
+    # Alerts from a partner DGX (vllm_federation_alerts): only POST.
+    location = /federation/alerts {
+        if ($fvllmp_fed_tls_ok != 1) {
+            return 403 "Not a member with this certificate.\n";
+        }
+        limit_except POST { deny all; }
+        client_max_body_size 64k;
+        proxy_pass http://127.0.0.1:18002;
+    }
+    # Federation tasks (docs/TASKS-DESIGN.md, docs/TASKS-INTERFACE.md): the
+    # GA4GH TES subset and the data route, for MEMBERS (other DGXs, their
+    # pinned certificate and member token, as for models), to this node's task
+    # runner (fed_tasks_otp) on loopback. Nodes trust nodes: a node sends its
+    # own applications' tasks with its own identity. The gate tells the runner
+    # who is calling (x-fed-member) and proves it is the gate with this node's
+    # task key (fed-tasks-key.inc, written by fed_tasks_otp/install.sh; none:
+    # the runner refuses). Whatever the caller sent in these headers is replaced.
+    location ~ ^/(ga4gh/tes/v1/|fed/data/sha256/|fed/usage$) {
+        if ($fvllmp_fed_tls_ok != 1) {
+            return 403 "Not a member with this certificate.\n";
+        }
+        include /etc/nginx/gate/fed-tasks-key*.inc;
+        proxy_set_header X-Fed-Member $fvllmp_fed_cert_member;
+        proxy_set_header X-Fed-App $http_x_fed_app;
+        proxy_set_header X-Fed-Owner "";
+        proxy_set_header X-Proxy-Auth "";
+        proxy_set_header Authorization "";
+        # Data files run to tens of GB: streamed, not buffered; the runner
+        # enforces each peer's quota.
+        client_max_body_size 64g;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
+        proxy_pass http://127.0.0.1:18100;
+    }
+    location / {
+        return 404;
+    }
+}

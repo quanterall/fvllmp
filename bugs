@@ -1,0 +1,128 @@
+Now let me read the HTTP handler and app files:Now let me check the config and tests:Good read. Found several real bugs — let me lay them out by severity:Good, I have everything I need. Let me write up the full analysis:
+
+---
+
+## `hybrid_memory_proxy` — Bugs Found
+
+Here's what the actual code says, severity-ordered.
+
+---
+
+### 🔴 BUG 1 — Startup race: HTTP listener starts before `routing_manager` exists
+
+**File:** `hybrid_memory_proxy_app.erl`
+
+```erlang
+start(_StartType, _StartArgs) ->
+    case hybrid_memory_proxy_http:start() of   % ← HTTP up first
+        ok ->
+            {ok, SupPid} = hybrid_memory_proxy_sup:start_link(), % ← routing_manager starts here
+```
+
+HTTP is accepting requests before the supervisor starts `routing_manager`. Any request in that window hits `gen_server:call(routing_manager, ...)` on an unregistered name and raises `{noproc}`. Also: if `start_link()` fails, the HTTP listener is already running and leaks — nothing tears it down.
+
+**Fix:** swap the order. Start the supervisor first, then call `hybrid_memory_proxy_http:start()`.
+
+---
+
+### 🔴 BUG 2 — `task_memory` DETS always saves to CWD, never the configured path
+
+**Config:** `sys.config` has `{task_memory_path, "/var/lib/hybrid_memory_proxy/task_memory.dets"}`
+
+**Code:** `task_memory_store.erl` reads `task_memory_dets_path`:
+```erlang
+Path = application:get_env(hybrid_memory_proxy, task_memory_dets_path, "task_memory.dets"),
+```
+
+Key mismatch. The configured path is never read. DETS always opens `"task_memory.dets"` relative to the container's CWD, which is neither stable nor the intended volume mount. This means task_memory records either don't survive restarts or accumulate in the wrong place.
+
+**Fix:** rename `task_memory_path` → `task_memory_dets_path` in `sys.config` (or flip the key in the code).
+
+---
+
+### 🔴 BUG 3 — `mem0_host`/`mem0_port` missing from `sys.config` entirely
+
+`routing_manager.erl` builds the mem0 URL with:
+```erlang
+mem0_url = get_url_env(mem0_host, mem0_port, "http://localhost:8001"),
+```
+
+Neither `mem0_host` nor `mem0_port` appears in `sys.config`. The fallback fires — mem0 always connects to `localhost:8001` regardless of Docker networking. Every other backend uses Docker service names (`mem0:9100`, `graphiti:9105`, etc.) in config. Mem0 is unreachable in any containerized deployment.
+
+**Fix:** add `{mem0_host, "mem0"}` and `{mem0_port, 9100}` to `sys.config`.
+
+---
+
+### 🟡 BUG 4 — MQTT `gen_server` not registered by name; entire public API is broken
+
+**File:** `hybrid_memory_proxy_mqtt.erl`
+
+```erlang
+start_link(Options) when is_list(Options) ->
+    ...
+    gen_server:start_link(?MODULE, [Host, Port, ClientId], []).
+    %                    ^^^^^^^ no {local, ?MODULE} — process not registered
+```
+
+But all public API functions do:
+```erlang
+publish(Topic, Payload) ->
+    gen_server:call(?MODULE, {publish, Topic, Payload}).
+    %              ^^^^^^^ expects registered name
+```
+
+Every call to `publish/2`, `subscribe/1`, `subscribe_many/1`, `process_message/2` will fail with `{noproc}`. The process starts successfully (its `init/1` doesn't fail), so the supervisor doesn't notice — MQTT silently does nothing.
+
+**Fix:** change to `gen_server:start_link({local, ?MODULE}, ?MODULE, [Host, Port, ClientId], [])`.
+
+---
+
+### 🟡 BUG 5 — `http_port` vs `http_server_port` key mismatch (silent)
+
+`sys.config` has `{http_server_port, 9000}` but `hybrid_memory_proxy_http:start/0` reads `http_port`:
+```erlang
+Port = application:get_env(hybrid_memory_proxy, http_port, 9000),
+```
+
+Silent right now because the default happens to be 9000. Change `http_server_port` in config → no effect.
+
+**Fix:** rename the `sys.config` key to `http_port`.
+
+---
+
+### 🟡 BUG 6 — `mcp_server.erl` is compiled but never started
+
+`mcp_server` (TCP MCP server on port 3333) is not in the supervisor's child spec. It never starts. The module is fully implemented — it's not obviously intentional since there's no comment marking it disabled. Worth explicitly deciding: add it to the supervisor or remove/doc it.
+
+---
+
+### 🟠 BUG 7 — `shell_quote/1` in MQTT doesn't quote anything
+
+```erlang
+shell_quote(Str) when is_list(Str) ->
+    lists:flatten(io_lib:format("~s", [Str])).
+```
+
+This returns the string unchanged. Any JSON payload with `"`, `'`, `$`, spaces, or newlines will corrupt the `mosquitto_pub` shell command. With user-controlled content flowing through, this is also a shell injection vector.
+
+---
+
+### Dead config keys (cleanup)
+
+These keys are in `sys.config` but never read by any code:
+- `http_server_host` — cowboy binds to all interfaces by default anyway
+- `task_memory_enabled` — code never checks this flag before using task_memory
+- `embedding_port` — completely unused; embedder uses `vllm_proxy_url` directly
+- `http_server_port` — covered above (should be `http_port`)
+
+---
+
+**Summary of what to touch:**
+
+| File | Change |
+|---|---|
+| `hybrid_memory_proxy_app.erl` | Start supervisor before HTTP |
+| `sys.config` | `task_memory_path` → `task_memory_dets_path`; add `mem0_host`/`mem0_port`; `http_server_port` → `http_port`; remove dead keys |
+| `hybrid_memory_proxy_mqtt.erl` | Add `{local, ?MODULE}` to `start_link`; fix `shell_quote/1` |
+
+The two that actually cause silent data loss are BUG 2 (task_memory writing to the wrong place) and BUG 3 (mem0 unreachable). The startup race (BUG 1) is the most likely to cause visible failures under any load.

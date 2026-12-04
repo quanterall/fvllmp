@@ -1,0 +1,35 @@
+# ============================================================================
+# vLLM Router configuration — example for docker-compose "router" profile
+# ============================================================================
+# This file is mounted into the vllm-router container at
+# /etc/vllm-router/config.yaml (see docker-compose.yml, "router" profile).
+#
+# Only needed if you're running multiple vLLM instances/replicas and want
+# cache-aware load balancing between them. For a single vLLM instance,
+# skip this entirely and leave {vllm_router_enabled, false} in sys.config.
+# ============================================================================
+
+listen_addr: "0.0.0.0:3000"
+
+backends:
+  - name: "vllm-instance-1"
+    url: "http://vllm:8001"
+    weight: 1.0
+    max_concurrent: 2
+
+  # Add more backends here if you run additional vLLM containers/replicas,
+  # e.g. a second GPU or a second DGX reachable on the same docker network:
+  # - name: "vllm-instance-2"
+  #   url: "http://vllm-2:8001"
+  #   weight: 1.0
+  #   max_concurrent: 2
+
+load_balancing: "cache_aware"   # cache_aware | consistent_hash | round_robin | power_of_two
+
+metrics_addr: "0.0.0.0:8888"
+
+request_timeout: 300000
+connect_timeout: 5000
+
+health_check_interval: 10
+health_check_timeout: 2000

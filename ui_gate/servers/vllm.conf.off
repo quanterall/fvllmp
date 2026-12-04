@@ -1,0 +1,22 @@
+# vllm-server and vllm-embedder. Not loaded yet (only *.conf is): both still
+# publish 8001/8004 on every interface until they are recreated, which
+# reloads the model. Afterwards rename this to vllm.conf and reload the gate:
+#   docker compose up -d --no-deps vllm-server vllm-embedder
+#   mv ui_gate/servers/vllm.conf.off ui_gate/servers/vllm.conf
+#   docker exec ui-gate nginx -c /etc/nginx/gate/nginx.conf -s reload
+
+server {  # vllm-server
+    listen 8001; listen [::]:8001;
+    set $fvllmp_upstream http://127.0.0.1:18001;
+    include /etc/nginx/gate/locations.inc;
+}
+server {  # vllm-embedder
+    listen 8004; listen [::]:8004;
+    set $fvllmp_upstream http://127.0.0.1:18004;
+    include /etc/nginx/gate/locations.inc;
+}
+server {  # vllm-server-vision (profile-gated; maintenance/vision.sh)
+    listen 8005; listen [::]:8005;
+    set $fvllmp_upstream http://127.0.0.1:18005;
+    include /etc/nginx/gate/locations.inc;
+}

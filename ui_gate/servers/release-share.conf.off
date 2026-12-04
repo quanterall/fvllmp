@@ -1,0 +1,26 @@
+# Passing the federation on (MANIFEST.md principle 8, docs/RELEASE-SHARING.md):
+# this node's endorsed release, read-only, to anyone - a newcomer has no
+# login yet. Switched on by maintenance/release.sh serve, which points
+# /release/current at a release this node endorsed. Trust does not come from
+# this server: the newcomer checks the endorsements (release.sh verify) and
+# compares the fingerprints with the owners by voice.
+limit_conn_zone $binary_remote_addr zone=release_conn:1m;
+
+server {
+    listen 8403 ssl; listen [::]:8403 ssl;
+    ssl_certificate     /etc/nginx/fedtls/node.crt;
+    ssl_certificate_key /etc/nginx/fedtls/node.key;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+
+    limit_conn release_conn 4;          # four downloads at once per address
+
+    location = / { return 302 /release/current/index.json; }
+    location /release/ {
+        alias /srv/release/;
+        autoindex off;
+        default_type application/octet-stream;
+        types { application/json json; text/plain sh; }
+        limit_except GET HEAD { deny all; }
+    }
+    location / { return 404; }
+}

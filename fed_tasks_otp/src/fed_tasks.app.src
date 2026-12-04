@@ -1,0 +1,14 @@
+{application, fed_tasks,
+ [{description, "FVLLMP federation tasks: other parties' work on this node (GA4GH TES subset)"},
+  {vsn, "0.1.0"},
+  {registered, [fed_tasks_sup, fed_tasks_sched]},
+  {mod, {fed_tasks_app, []}},
+  {applications, [kernel, stdlib, crypto, inets, cowboy, jiffy]},
+  {env, [{listen_ip, {127,0,0,1}}, {port, 18100},
+         {state_dir, "/srv/fed-tasks/state"}, {policy_file, "/srv/fed-tasks/policy.json"},
+         {docker, ["docker"]}, {node_name, undefined}, {log_cut, 16000}, {body_limit, 4194304},
+         {charter_url, "http://127.0.0.1:18002/charter/observe"},
+         {owner_port, 18101}, {key_file, "/srv/fed-tasks/node-key"},
+         {forward_url, "http://127.0.0.1:18002/fed-forward"}]},
+  {licenses, ["proprietary"]}
+ ]}.

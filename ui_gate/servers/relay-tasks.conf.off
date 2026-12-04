@@ -1,0 +1,36 @@
+# Relayed tasks (docs/RELAY-DESIGN.md §12, R5): vllm-proxy opened a task sealed
+# for this node by a DGX that never paired with it, and hands it to this
+# node's task runner here. Written by maintenance/federation.sh tls init (the
+# stack network's host address and the relay-tasks key filled in); only
+# vllm-proxy holds that key. The runner gets what a partner's call gets through
+# :8402: this node's task key, and who sent it (X-Fed-Member: the DGX that
+# sealed it; X-Fed-Relayed-Via: the partner that brought it). Its owner's task
+# policy decides, node by node, as for partners.
+server {
+    listen @GW@:18110;
+
+    location ~ ^/(ga4gh/tes/v1/|fed/data/sha256/|fed/usage$) {
+        if ($http_x_relay_tasks_key != "@KEY@") {
+            return 403 "Not this node's vllm-proxy.\n";
+        }
+        include /etc/nginx/gate/fed-tasks-key*.inc;
+        proxy_set_header X-Fed-Member $http_x_relay_from;
+        proxy_set_header X-Fed-App $http_x_fed_app;
+        proxy_set_header X-Fed-Relayed-Via $http_x_relay_via;
+        proxy_set_header X-Relay-Tasks-Key "";
+        proxy_set_header X-Fed-Owner "";
+        proxy_set_header X-Proxy-Auth "";
+        proxy_set_header Authorization "";
+        # Small tasks only through relays (256 MB an exchange; the proxy
+        # refuses more before it gets here).
+        client_max_body_size 300m;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
+        proxy_pass http://127.0.0.1:18100;
+    }
+    location / {
+        return 404;
+    }
+}

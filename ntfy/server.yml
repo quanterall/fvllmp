@@ -1,0 +1,21 @@
+# ntfy: self-hosted push for the FVLLMP alerts (docs/FEDERATION.md, "Alerts
+# between DGXs"). No outside service: no ntfy.sh upstream, no Firebase.
+# Set up once with maintenance/ntfy_setup.sh (certificate, users, token).
+#
+# :80 (container) = 127.0.0.1:2586 on the host: the notifier publishes here.
+# :443 (container) = :2443 on the host, TLS with a self-signed certificate
+#   (ntfy/tls, gitignored): reached from the phone through the port the
+#   owner forwards on a VPN server, or directly on a public address.
+# base-url comes from NTFY_BASE_URL (docker-compose.yml, .env).
+listen-http: ":80"
+listen-https: ":443"
+key-file: "/etc/ntfy/tls/ntfy.key"
+cert-file: "/etc/ntfy/tls/ntfy.crt"
+cache-file: "/var/lib/ntfy/cache.db"
+cache-duration: "72h"
+auth-file: "/var/lib/ntfy/user.db"
+auth-default-access: "deny-all"
+enable-signup: false
+enable-login: true
+upstream-base-url: ""
+log-level: info

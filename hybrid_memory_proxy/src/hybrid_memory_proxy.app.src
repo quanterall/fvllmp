@@ -1,0 +1,24 @@
+{application, hybrid_memory_proxy,
+ [
+  {description, "Hybrid Memory Proxy for Graphiti, Mem0, Letta, LightRAG, codebase-memory-mcp, and task_memory"},
+  {vsn, "0.1.0"},
+  {modules, [hybrid_memory_proxy,
+             hybrid_memory_proxy_sup,
+             hybrid_memory_proxy_http,
+             hybrid_memory_proxy_mqtt,
+             routing_manager,
+             task_memory_store,
+             vllm_embedder,
+             mcp_server]},
+  {registered, [hybrid_memory_proxy_sup]},
+  {applications, [
+                  kernel,
+                  stdlib,
+                  crypto,
+                  ssl,
+                  inets,
+                  jsx,
+                  cowboy
+                 ]},
+  {mod, {hybrid_memory_proxy_app, []}}
+]}.

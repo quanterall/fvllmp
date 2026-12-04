@@ -1,0 +1,14 @@
+{application, stack_dashboard, [
+    {description, "Unified monitoring and control dashboard for the FVLLMP stack"},
+    {vsn, "0.1.0"},
+    {registered, [stack_dashboard_sup]},
+    {applications, [kernel, stdlib, cowboy, jsx]},
+    {env, [
+        {http_port, 8080},
+        {vllm_proxy_url, "http://localhost:8002"},
+        {hybrid_memory_proxy_url, "http://localhost:9000"},
+        {pearl_erl_url, "http://localhost:8015"}
+    ]},
+    {mod, {stack_dashboard_app, []}},
+    {modules, []}
+]}.

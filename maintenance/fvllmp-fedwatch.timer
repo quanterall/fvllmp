@@ -1,0 +1,9 @@
+[Unit]
+Description=Every 15 minutes: are the peer DGXs and the models placed on them up?
+
+[Timer]
+OnBootSec=7min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target

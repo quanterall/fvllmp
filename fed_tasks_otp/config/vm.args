@@ -1,0 +1,8 @@
+-sname fed_tasks
+## The node's distribution is for its own start script only (stop, ping):
+## loopback only. install.sh writes each node a random cookie (vm.args in
+## /srv/fed-tasks), so this one is used by local builds and tests alone.
+-setcookie fed_tasks_local_only
+-kernel inet_dist_use_interface {127,0,0,1}
++K true
++A 8

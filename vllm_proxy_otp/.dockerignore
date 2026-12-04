@@ -1,0 +1,26 @@
+# Keep the Docker build context lean and avoid leaking local state
+
+_build/
+*.beam
+*.dump
+erl_crash.dump
+.rebar3/
+rebar3.crashdump
+
+# Editor/OS cruft
+.DS_Store
+*.swp
+.vscode/
+.idea/
+
+# Local env overrides (don't bake secrets/tokens into the image)
+.env
+.env.local
+
+# Docs are copied explicitly in the Dockerfile; no need to duplicate via
+# a wildcard COPY, but no harm excluding version control metadata
+.git/
+.gitignore
+
+# Dashboard node_modules if someone runs npm install locally for dev
+dashboard/node_modules/

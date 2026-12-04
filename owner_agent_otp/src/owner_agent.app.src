@@ -1,0 +1,13 @@
+{application, owner_agent,
+ [{description, "FVLLMP owner agent: the node owner's acts from the dashboard, signed in the owner's browser"},
+  {vsn, "0.1.0"},
+  {registered, [owner_agent_sup]},
+  {mod, {owner_agent_app, []}},
+  {applications, [kernel, stdlib, crypto, cowboy, jiffy]},
+  {env, [{listen_ip, {127,0,0,1}}, {port, 18300},
+         {repo, "/home/fvllmp/dgx-spark"},
+         {releases_dir, "/home/fvllmp/fvllmp-releases"},
+         {owner_key, "/home/fvllmp/.config/fvllmp/owner.key"},
+         {key_file, "/home/fvllmp/.config/fvllmp/owner-agent.key"}]},
+  {licenses, ["proprietary"]}
+ ]}.

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FVLLMP dashboard style</title>
+<link rel="stylesheet" href="fvllmp-dashboard.css">
+</head>
+<body class="fvd">
+<div class="container">
+  <header>
+    <h1>FVLLMP dashboard style</h1>
+    <p class="subtitle">Every component of fvllmp-dashboard.css, on one page.</p>
+  </header>
+
+  <div class="tab-groups">
+    <button class="group-button active">Stack</button>
+    <button class="group-button">Teams</button>
+  </div>
+  <div class="tabs">
+    <button class="tab-button active">Overview</button>
+    <button class="tab-button">Projects</button>
+    <button class="tab-button">Live Trace</button>
+  </div>
+
+  <section class="tab-content active">
+    <div class="graph-info">
+      <h3>What this page shows</h3>
+      <p>An info box: one short paragraph of context above the data.</p>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>pearl</h2>
+        <div class="status"><span class="status-label">State</span><span class="status-value status-up">up</span></div>
+        <div class="metric-row"><span class="metric-label">Requests today</span><span class="metric-value">12,480</span></div>
+        <div class="metric-row"><span class="metric-label">p95 latency</span><span class="metric-value">184 ms</span></div>
+        <div class="actions"><button>Restart</button><button disabled>Drain</button></div>
+      </div>
+      <div class="card">
+        <h2>vllm-proxy</h2>
+        <div class="status"><span class="status-label">State</span><span class="status-value status-warn">degraded</span></div>
+        <div class="metric-row"><span class="metric-label">Slots busy</span><span class="metric-value">2 / 2</span></div>
+        <div class="bar-track"><div class="bar-fill" style="width: 72%"></div></div>
+        <p style="margin-top: 8px"><span class="pill ok">dgx-a</span> <span class="pill warn">dgx-b</span> <span class="pill err">dgx-c</span> <span class="pill">federation</span></p>
+      </div>
+      <div class="card">
+        <h2>Search</h2>
+        <div class="graph-controls"><input type="text" placeholder="project or token"><input type="number" value="5"><button>Apply</button></div>
+        <p class="loading" style="margin-top: 8px">Loading…</p>
+        <p class="error">Could not reach the scheduler.</p>
+      </div>
+    </div>
+
+    <h2 style="margin-top: 22px">Projects</h2>
+    <table>
+      <thead><tr><th>Project</th><th>Priority</th><th>Slots</th><th>Tokens in</th><th>State</th></tr></thead>
+      <tbody>
+        <tr><td>payroll</td><td>5</td><td>2</td><td>1,204,833</td><td class="status-up">active</td></tr>
+        <tr><td>inventory</td><td>3</td><td>1</td><td>88,120</td><td class="status-unknown">idle</td></tr>
+        <tr><td>federation:Qwen3-Coder-Next</td><td>1</td><td>1</td><td>402,551</td><td class="status-down">unreachable</td></tr>
+      </tbody>
+    </table>
+
+    <h2 style="margin-top: 22px">Live state</h2>
+    <div class="live">
+      <p><span class="pill" style="color: var(--live-ok-text); background: var(--live-ok-bg); border-color: var(--live-ok)">done</span>
+         <span class="pill" style="color: var(--live-run-text); background: var(--live-run-bg); border-color: var(--live-run)">running</span>
+         <span class="pill" style="color: var(--live-err-text); background: var(--live-err-bg); border-color: var(--live-err)">failed</span></p>
+    </div>
+
+    <h2 style="margin-top: 22px">Code</h2>
+    <pre>curl -s localhost:18002/federation | jq .peers</pre>
+    <p style="margin-top: 8px">Inline <code>code</code> and a <a href="#">link</a>.</p>
+  </section>
+</div>
+</body>
+</html>

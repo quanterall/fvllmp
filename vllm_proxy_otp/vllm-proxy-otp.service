@@ -1,0 +1,57 @@
+[Unit]
+Description=vLLM OTP Proxy (multi-agent; manages vLLM's own process + TrajRAG memory)
+Documentation=file://__VLLM_PROXY_DIR__/README.md
+After=network.target
+# Uncomment if TrajRAG runs as its own systemd unit:
+# After=trajrag.service
+
+[Service]
+Type=simple
+User=__VLLM_PROXY_USER__
+Group=__VLLM_PROXY_USER__
+WorkingDirectory=__VLLM_PROXY_DIR__
+
+# Absolute path so vllm_config:reload/0 always finds the right file.
+Environment=VLLM_PROXY_CONFIG_FILE=__VLLM_PROXY_DIR__/config/sys.config
+
+# Extend PATH so `vllm` is findable when vllm_managed=true.
+# systemd's default PATH is minimal (/usr/local/sbin:/usr/local/bin:
+# /usr/sbin:/usr/bin:/sbin:/bin) and typically does NOT include
+# ~/.local/bin where pip-installed tools (vllm) live, causing
+# vllm_proc:resolve_executable to fail with {executable_not_found_on_path}.
+# install-service.sh auto-detects the vllm binary and fills in this line;
+# if it couldn't find it, set vllm_bin in sys.config to the absolute path
+# instead (e.g. {vllm_bin, "/home/someone/.local/bin/vllm"}).
+Environment=PATH=__VLLM_BIN_DIR__:/usr/local/cuda/bin:/usr/local/bin:/usr/bin:/bin
+
+# Kill any orphaned vLLM processes from a previous unclean shutdown BEFORE
+# starting — if an old vLLM is still holding GPU memory, the new one will
+# immediately fail with "Free memory less than desired GPU memory utilization".
+ExecStartPre=/usr/bin/pkill -9 -f "vllm serve" || true
+ExecStartPre=/usr/bin/pkill -9 -f "EngineCore" || true
+# Create log dir before the BEAM starts (logger_std_h crashes if missing).
+ExecStartPre=/bin/mkdir -p __VLLM_PROXY_DIR__/log
+
+ExecStart=__VLLM_PROXY_DIR__/_build/default/rel/vllm_proxy/bin/vllm_proxy foreground
+ExecStop=__VLLM_PROXY_DIR__/_build/default/rel/vllm_proxy/bin/vllm_proxy stop
+# Safety net: if the Erlang node was killed with SIGKILL (OOM killer, kill -9,
+# power loss recovery) then vllm_proc:terminate/2 never ran and the vLLM process
+# is left as an orphan holding its full GPU memory allocation. These two cleanup
+# commands fire AFTER ExecStop and guarantee no GPU memory leak regardless.
+ExecStopPost=/usr/bin/pkill -9 -f "vllm serve" || true
+ExecStopPost=/usr/bin/pkill -9 -f "EngineCore" || true
+
+Restart=always
+RestartSec=5
+TimeoutStartSec=300
+TimeoutStopSec=30
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=vllm-proxy-otp
+
+NoNewPrivileges=true
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

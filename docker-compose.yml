@@ -1,0 +1,1007 @@
+version: '3.8'
+
+services:
+  # ── Ports ──────────────────────────────────────────────────────────────────
+  # Only pearl-erl (8500) is published on every interface; it checks client
+  # tokens itself (pearl_erl/src/pearl_auth.erl). Everything else publishes
+  # on 127.0.0.1 only: web services at 1xxxx behind ui-gate, which listens
+  # on their usual port (9200, 9000, 8002, ...) and asks anyone not on this
+  # host to log in (ui_gate/nginx.conf). falkordb and mqtt speak no HTTP and
+  # are loopback-only.
+
+  # ── vLLM Server ────────────────────────────────────────────────────────────
+
+  vllm-server:
+    image: vllm/vllm-openai:v0.26.0   # same version on every DGX (federation)
+    container_name: vllm-server
+    restart: unless-stopped
+    shm_size: 32gb
+    mem_limit: 100g
+    memswap_limit: 100g
+    gpus: all
+    ports:
+      - "127.0.0.1:18001:8001"   # :8001 via ui-gate
+    volumes:
+      - ${MODEL_PATH:-./models}:/models:ro
+      - vllm_cache:/root/.cache
+    environment:
+      - CUDA_VISIBLE_DEVICES=0
+      - TRANSFORMERS_OFFLINE=1
+      - HF_HUB_OFFLINE=1
+      - HF_DATASETS_OFFLINE=1
+      - VLLM_ATTENTION_BACKEND=flash_attn
+      - TZ=${TZ:-UTC}
+    command:
+      - "--model=/models/${MODEL_NAME:-qwen3-coder-next}"
+      - "--port=8001"
+      - "--host=0.0.0.0"
+      - "--dtype=bfloat16"
+      - "--quantization=${VLLM_QUANTIZATION:-fp8}"
+      - "--served-model-name=${VLLM_SERVED_NAME:-Qwen3-Coder-Next}"
+      - "--enable-auto-tool-choice"
+      - "--tool-call-parser=${VLLM_TOOL_PARSER:-qwen3_coder}"
+      - "--override-generation-config={\"thinking_budget\":${VLLM_THINKING_BUDGET:-2048}}"
+      - "--trust-remote-code"
+      - "--gpu-memory-utilization=${VLLM_MAIN_GPU_UTIL:-0.70}"
+      # KV cache pinned in BYTES, not left to the utilization fraction.
+      # gpu-memory-utilization sizes the cache from whatever happened to be
+      # free when this container started, so the same config produced 12.65
+      # GiB of KV on one boot and 10.74 on another — how much memory is left
+      # for everything else on this host became a function of boot ordering.
+      # This makes it deterministic. 7.5 GiB measured out at 319,242
+      # tokens: 2.28 requests at the full 140k context, against
+      # vllm_proxy's max_vllm_concurrent of 2. Under heavier load vLLM
+      # preempts and recomputes rather than failing, so this is a
+      # throughput floor, not a correctness one.
+      - "--kv-cache-memory=${VLLM_MAIN_KV_CACHE_BYTES:-8053063680}"
+      - "--enable-prefix-caching"
+      - "--enable-chunked-prefill"
+      - "--max-model-len=${MAX_MODEL_LEN:-140000}"
+      - "--max-num-batched-tokens=${VLLM_MAX_BATCH_TOKENS:-4096}"
+      # Kernel for the MoE expert layers. Since 2026-11-12 our first node serves the
+      # coder as NVFP4 (RedHatAI/Qwen3-Coder-Next-NVFP4, MODEL_NAME and
+      # VLLM_QUANTIZATION in .env) with "marlin": measured there against
+      # the FP8 checkpoint (same prompts, same KV cache):
+      #   FP8 (auto)          84.5 GB  43.1 tok/s  prefill 3585 tok/s  6/6 tasks
+      #   NVFP4 marlin        55.5 GB  28.3 tok/s  prefill 3868 tok/s
+      #   NVFP4 auto/cutlass  55.8 GB  25.7 tok/s  prefill 2948 tok/s  6/6 tasks
+      #   NVFP4 b12x          79.4 GB  37.5 tok/s  prefill 4182 tok/s
+      # b12x is nearly as fast but holds ~25 GB beyond what vLLM accounts
+      # for (vLLM 0.26), which defeats the point; marlin keeps the ~29 GB
+      # saved, at about a third slower generation. "auto" for FP8.
+      - "--moe-backend=${VLLM_MOE_BACKEND:-auto}"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8001/health"]
+      interval: 20s
+      timeout: 10s
+      retries: 10
+      start_period: 600s
+    networks:
+      - stack-net
+
+  # ── vLLM Embedder — nomic-embed-text, for pearl-erl semantic routing ────────
+  # and task_memory semantic search. Part of the default service set — NOT
+  # profile-gated. It was originally opt-in alongside vllm-server-hermes,
+  # but pearl-erl's core routing genuinely depends on it now (not an
+  # experimental add-on), and gating it behind a profile meant it silently
+  # didn't come back after any full `docker compose down` + `up` cycle
+  # unless --profile embeddings was remembered every time — a recurring,
+  # easy-to-miss footgun. Small and safe (well under 1GiB), unlike
+  # vllm-server-hermes above which stays profile-gated for real reasons.
+  # The charter's second judge in shadow mode (vllm_charter;
+  # docs/CHARTER-PLAN.md C4): Qwen3Guard-Gen-4B, measured in C3
+  # (docs/charter/C3-RESULTS.md). ~8 GB with FP8, a 4k context and 1 GiB KV.
+  # Only vllm-proxy calls it, on the stack network.
+  vllm-guard:
+    image: vllm/vllm-openai:v0.26.0
+    container_name: vllm-guard
+    restart: unless-stopped
+    shm_size: 2gb
+    gpus: all
+    volumes:
+      - ${MODEL_PATH:-./models}:/models:ro
+      - vllm_guard_cache:/root/.cache
+    environment:
+      - CUDA_VISIBLE_DEVICES=0
+      - HF_HUB_OFFLINE=1
+      - TRANSFORMERS_OFFLINE=1
+      - TZ=${TZ:-UTC}
+    command:
+      - "--model=/models/${GUARD_MODEL_DIR:-guard/Qwen3Guard-Gen-4B}"
+      - "--served-model-name=qwen3guard"
+      - "--port=8006"
+      - "--host=0.0.0.0"
+      - "--quantization=fp8"
+      - "--max-model-len=4096"
+      - "--gpu-memory-utilization=0.08"
+      - "--kv-cache-memory=1073741824"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8006/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 300s
+    networks:
+      - stack-net
+
+  vllm-embedder:
+    image: vllm/vllm-openai:v0.26.0   # same version on every DGX (federation)
+    container_name: vllm-embedder
+    restart: unless-stopped
+    shm_size: 4gb
+    mem_limit: ${VLLM_EMBEDDER_MEM_LIMIT:-8g}
+    memswap_limit: ${VLLM_EMBEDDER_MEM_LIMIT:-8g}
+    gpus: all
+    ports:
+      - "127.0.0.1:18004:8004"   # :8004 via ui-gate
+    volumes:
+      - ${MODEL_PATH:-./models}:/models:ro
+      - vllm_embedder_cache:/root/.cache
+    environment:
+      - CUDA_VISIBLE_DEVICES=0
+      # NOT offline here, deliberately — nomic-embed-text needs
+      # trust_remote_code (custom NomicBertConfig), and the required
+      # custom modeling .py file isn't present in the local checkpoint
+      # directory. TRANSFORMERS_OFFLINE/HF_HUB_OFFLINE=1 (used on the
+      # other two vLLM services) made this fail even harder — it blocked
+      # the one-time fetch of that small file instead of letting it
+      # happen. This needs real network access on first boot; once
+      # fetched it's cached in vllm_embedder_cache (mounted below) and
+      # won't need network again on restart. If this host genuinely has
+      # no outbound internet, this will now fail with a connection
+      # error instead of the previous cache-miss error — in that case
+      # the file needs to be fetched externally and placed in
+      # MODEL_PATH/nomic-embed-text manually instead.
+      - TZ=${TZ:-UTC}
+    command:
+      - "--model=/models/${EMBEDDING_MODEL_NAME:-nomic-embed-text}"
+      # --task=embed removed: this vLLM version (0.26.0) no longer
+      # accepts it — "unrecognized arguments: --task=embed". The
+      # embedding task is auto-detected from the model's own
+      # architecture/config now; the latest vLLM docs' own embedding
+      # example (`vllm serve intfloat/e5-small`) shows no --task flag
+      # at all. If a future vLLM version needs it back, check
+      # `docker run --rm vllm/vllm-openai:latest vllm serve --help`
+      # for the current accepted values first.
+      - "--served-model-name=${EMBEDDING_MODEL_NAME:-nomic-embed-text}"
+      - "--port=8004"
+      - "--host=0.0.0.0"
+      - "--dtype=bfloat16"
+      - "--trust-remote-code"
+      # 0.02 of 119.63 GiB = 2.4 GiB, and nomic-embed-text needs a fraction
+      # of that (137M parameters, ~600 MiB resident). The fraction is not a
+      # request, it is a PRECONDITION: vLLM refuses to start unless that much
+      # memory is free, and on this host GPU memory is unified with system
+      # RAM. So at 0.15 (17.94 GiB) the embedder started only while the host
+      # was still empty — early in a boot. Once the main and vision models
+      # were up, ~3 GiB was free and the embedder could not be restarted at
+      # all, which is how a routine `compose up` on another service took
+      # semantic routing down with it.
+      - "--gpu-memory-utilization=${VLLM_EMBEDDER_GPU_UTIL:-0.02}"
+      - "--max-model-len=8192"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8004/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 180s
+    networks:
+      - stack-net
+
+
+  # ── vLLM Server — Vision (Qwen2.5-VL-7B-Instruct-AWQ) ───────────────────────
+  # Part of the default service set: `docker compose up` starts it, and it
+  # is expected to stay up. Two live consumers need it permanently
+  # available — image recognition and invoice OCR — so
+  # unlike vllm-server-hermes this is not profile-gated.
+  #
+  # WHY 7B AND NOT 32B OR 72B. Everything here shares ONE 119.63 GiB pool
+  # of unified memory (GB10: CPU and GPU are the same physical RAM), and
+  # the owner's other containers also have to keep running. The
+  # budget, measured from the models' own startup logs:
+  #   Device total:                              119.63 GiB
+  #   qwen3-coder-next: weights (fp8)             75.04
+  #                     activation + CUDA graph     2.09
+  #                     KV cache at util 0.70      10.74
+  #   nomic-embed-text (a pooling model — vLLM
+  #     allocates it no KV cache at all):          ~0.30
+  #   THIS service at util 0.09:                  ~10.80
+  #   ────────────────────────────────────────────────────
+  #   Left for the OS and every other container:  ~20.70
+  #
+  # The OS plus the owner's other services measured ~19.3 GiB, so this fits on
+  # roughly 1.4 GiB of margin — thin, deliberately chosen, and the reason
+  # VLLM_MAIN_GPU_UTIL dropped from 0.75 to 0.70 (see .env). That trim
+  # costs nothing real: the coding model's KV cache went from 538k tokens
+  # (3.84 concurrent requests at the full 140k context) to 457k (3.27x),
+  # against a max_vllm_concurrent of 2 that made either more than enough.
+  #
+  # The larger checkpoints stay on disk for federation, not for here:
+  #   32B-AWQ (19.3 GiB) fits only by stopping the owner's other services.
+  #   72B-AWQ (41.0 GiB) cannot be co-resident with the coding model at
+  #   any setting — 75 + 41 exceeds the whole device.
+  # Both become available once the second and third DGX are connected and
+  # one of them is dedicated to vision; see docs/FEDERATION.md. Nothing in
+  # pearl changes then — it only ever picks a model NAME.
+  #
+  # ON CAPABILITY: 7B is not a consolation prize for the two jobs it has.
+  # Qwen2.5-VL-7B scores ~94.5 DocVQA and ~864 OCRBench against the 72B's
+  # ~96.4 and ~885 — invoice OCR sits comfortably inside that gap — and
+  # spatial grounding (the bounding boxes an AR application needs) is native to
+  # every size in the family. 3B-AWQ would save 3 GiB but drops
+  # noticeably on small text and dense tables, which is precisely what an
+  # invoice is.
+  vllm-server-vision:
+    image: vllm/vllm-openai:v0.26.0   # same version on every DGX (federation)
+    container_name: vllm-server-vision
+    restart: unless-stopped
+    shm_size: 4gb
+    mem_limit: ${VLLM_VISION_MEM_LIMIT:-16g}
+    memswap_limit: ${VLLM_VISION_MEM_LIMIT:-16g}
+    gpus: all
+    ports:
+      - "127.0.0.1:18005:8005"   # :8005 via ui-gate
+    volumes:
+      - ${MODEL_PATH:-./models}:/models:ro
+      - vllm_vision_cache:/root/.cache
+    environment:
+      - CUDA_VISIBLE_DEVICES=0
+      - TRANSFORMERS_OFFLINE=1
+      - HF_HUB_OFFLINE=1
+      - HF_DATASETS_OFFLINE=1
+      # NOTE: vLLM 0.26 logs "Unknown vLLM environment variable detected:
+      # VLLM_ATTENTION_BACKEND" — it was removed upstream and does
+      # nothing. vllm-server above still carries the same dead variable;
+      # left there because dropping it costs a full model reload for no
+      # behaviour change. Not set here, so this service starts clean.
+      - TZ=${TZ:-UTC}
+    command:
+      - "--model=/models/${VISION_MODEL_NAME:-Qwen2.5-VL-7B-Instruct-AWQ}"
+      - "--port=8005"
+      - "--host=0.0.0.0"
+      # bfloat16, matching the checkpoint's own torch_dtype. AWQ's
+      # original kernels are fp16-only, which is the usual reason to force
+      # float16 here — but awq_marlin (pinned below) handles bf16, and
+      # this checkpoint's `modules_to_not_convert: ["visual"]` leaves the
+      # vision tower unquantized in bf16. Forcing fp16 would narrow the
+      # dynamic range of precisely the component doing the seeing, on a
+      # ViT, for no gain.
+      - "--dtype=bfloat16"
+      # awq_marlin, not plain awq: substantially faster on this GPU, and
+      # vLLM would select it for an AWQ checkpoint anyway — naming it
+      # makes the choice visible and fails loudly if a future vLLM drops
+      # it, instead of silently falling back to the slow path.
+      - "--quantization=awq_marlin"
+      - "--served-model-name=${VLLM_VISION_SERVED_NAME:-Qwen2.5-VL-7B-Instruct}"
+      - "--trust-remote-code"
+      - "--gpu-memory-utilization=${VLLM_VISION_GPU_UTIL:-0.08}"
+      # Pinned for the same reason as vllm-server's, above. 2 GiB is ~37k
+      # tokens — 2.2 requests at the full 16k context. This model is 28
+      # layers with 4 KV heads (GQA), so KV costs 56 KiB/token and one full
+      # request is 0.88 GiB. Sized for a couple of invoices a day and
+      # occasional AR demos; anything larger sits idle while the
+      # owner's other services, which shares this pool, swaps.
+      - "--kv-cache-memory=${VLLM_VISION_KV_CACHE_BYTES:-2147483648}"
+      - "--enable-prefix-caching"
+      # 16384, not the model's own 128k. KV cache is the only tunable part
+      # of this service's footprint (weights are fixed at 6.5 GiB) and
+      # image tokens are expensive: a 1920x1080 photo is ~2.5k tokens
+      # after Qwen's 2x2 patch merging. 16k holds several pages of an
+      # invoice, or a machine photo and a real conversation about it.
+      - "--max-model-len=${VLLM_VISION_MAX_MODEL_LEN:-16384}"
+      - "--max-num-batched-tokens=${VLLM_VISION_MAX_BATCH_TOKENS:-4096}"
+      - "--enable-chunked-prefill"
+      # Bounds the worst case per request, and is set against the context
+      # window above rather than picked round: 4 images x ~2.5k tokens
+      # leaves real room for the prompt and the answer inside 16k. vLLM
+      # rejects an over-limit request outright, which pearl surfaces as an
+      # error the caller can act on, rather than letting one message pin
+      # the whole KV cache.
+      - "--limit-mm-per-prompt={\"image\":${VLLM_VISION_MAX_IMAGES:-4},\"video\":0}"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8005/health"]
+      interval: 20s
+      timeout: 10s
+      retries: 10
+      start_period: 300s
+    networks:
+      - stack-net
+
+  # ── vLLM Proxy — Erlang/OTP request scheduler ───────────────────────────────
+
+  vllm-proxy:
+    build:
+      context: ./vllm_proxy_otp
+      dockerfile: Dockerfile
+    image: vllm-proxy-otp:1.5.0
+    container_name: vllm-proxy
+    restart: unless-stopped
+    mem_limit: ${VLLM_PROXY_MEM_LIMIT:-4g}
+    memswap_limit: ${VLLM_PROXY_MEM_LIMIT:-4g}
+    ports:
+      - "127.0.0.1:18002:8002"   # :8002 via ui-gate
+    volumes:
+      - ./vllm_proxy_otp/config/sys.config:/app/releases/1.0.0/sys.config:ro
+      # This node's own settings, applied over sys.config (vllm_config): empty
+      # here; a site mounts its own over it (its compose override).
+      - ./vllm_proxy_otp/config/site.config:/app/site.config:ro
+      - ./vllm_proxy_otp/config/vm.args:/app/releases/1.0.0/vm.args:ro
+      - proxy_data:/app/data
+      # Resource limits saved from the dashboard's Projects page. Its own
+      # volume because /app/data is root-owned and the proxy runs as
+      # vllmproxy; the image creates /app/state owned by vllmproxy, which a
+      # fresh named volume inherits.
+      - proxy_state:/app/state
+      # The other DGX's address and token (gitignored; maintenance/federation.sh).
+      - ./vllm_proxy_otp/federation:/app/federation:ro
+    environment:
+      - TZ=${TZ:-UTC}
+      # This DGX's federation token (docs/FEDERATION.md).
+      - FEDERATION_TOKEN=${FEDERATION_TOKEN:-}
+      # This DGX's name, as its peers name it (e.g. dgx-a): sent with each
+      # forwarded request so the peer credits what it gives to the right
+      # member (vllm_federation_ledger).
+      - FEDERATION_NAME=${FEDERATION_NAME:-}
+      # Where POST /admin/reload re-reads the config from. Without it the
+      # proxy looked for a relative config/sys.config and reload failed
+      # with enoent.
+      - VLLM_PROXY_CONFIG_FILE=/app/releases/1.0.0/sys.config
+    depends_on:
+      vllm-server:
+        condition: service_healthy
+    networks:
+      - stack-net
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8002/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  # ── Memory Backends (All Required) ────────────────────────────────────────
+
+  # mem0 — Long-term memory & storage (port 9100)
+  mem0:
+    build:
+      context: ./mem0
+      dockerfile: Dockerfile
+    image: mem0-backend:latest
+    container_name: mem0
+    restart: unless-stopped
+    mem_limit: 4g
+    memswap_limit: 4g
+    ports:
+      - "127.0.0.1:19100:9100"   # :9100 via ui-gate
+    volumes:
+      - mem0_data:/data
+    environment:
+      - TZ=${TZ:-UTC}
+    networks:
+      - stack-net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 9100), timeout=2)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  # FalkorDB — Graph database (host port 9101 -> redis 6379)
+  #
+  # Was a FastAPI stub returning {"result":"query executed"} that nothing
+  # ever called — hybrid_memory_proxy read falkordb_host/falkordb_port into
+  # routing_manager's state and then never referenced them. Now the real
+  # FalkorDB, which graphiti uses as its actual graph store via Cypher
+  # (GRAPH.QUERY over the redis protocol), so the service has a genuine
+  # consumer instead of being a second fake backend.
+  falkordb:
+    image: falkordb/falkordb@sha256:adbddd418916c25618564ff8597a919b08bc76452ebeb74eb985c38d7281df62   # falkordb/falkordb, pinned (2026-12-03)
+    container_name: falkordb
+    restart: unless-stopped
+    mem_limit: 4g
+    memswap_limit: 4g
+    ports:
+      - "127.0.0.1:9101:6379"    # redis protocol: loopback only
+    volumes:
+      - falkordb_data:/data
+    environment:
+      - TZ=${TZ:-UTC}
+    networks:
+      - stack-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "PING"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  # ── Upstream vendor UIs ────────────────────────────────────────────────────
+  # These run the real projects alongside the lean services that serve the
+  # memory contract on 9100/9103/9104. They are here for their interfaces,
+  # which the lean services deliberately do not reimplement. Everything
+  # points its LLM/embeddings at vllm-proxy so GPU work stays behind one
+  # scheduler, same rule as the rest of the stack.
+
+  # Letta (self-hosted server + ADE) — port 9109.
+  # Pinned to 0.11.7 on purpose: letta/letta:latest is now "Letta Code", a
+  # CLI whose `server` subcommand is an agent App Server for the cloud
+  # product, NOT the self-hosted memory server with a web ADE. 0.11.7 is
+  # the last shape that matches what this stack means by "letta".
+  letta-server:
+    image: letta/letta:0.11.7
+    container_name: letta-server
+    restart: unless-stopped
+    mem_limit: 4g
+    memswap_limit: 4g
+    ports:
+      - "127.0.0.1:19109:8283"   # :9109 via ui-gate
+    volumes:
+      - letta_server_data:/root/.letta
+    environment:
+      - TZ=${TZ:-UTC}
+      - SECURE=false
+      - OPENAI_API_KEY=not-used-locally
+      - OPENAI_API_BASE=http://vllm-proxy:8002/v1
+      - LETTA_LLM_ENDPOINT=http://vllm-proxy:8002/v1
+      - LETTA_LLM_ENDPOINT_TYPE=openai
+      - LETTA_LLM_MODEL=Qwen3-Coder-Next
+      - LETTA_EMBEDDING_ENDPOINT=http://vllm-proxy:8002/v1
+      - LETTA_EMBEDDING_ENDPOINT_TYPE=openai
+      - LETTA_EMBEDDING_MODEL=nomic-embed-text
+      - LETTA_EMBEDDING_DIM=768
+    networks:
+      - stack-net
+
+  # Vector store for OpenMemory. Not shared with anything else here — the
+  # other backends keep their own storage, and coupling them through one
+  # store would make a failure in it everyone's problem.
+  openmemory-qdrant:
+    image: qdrant/qdrant@sha256:12364fe851b9f17356fc88189fc06d1b521262e04659ec7345975b00c9246a10   # qdrant/qdrant, pinned (2026-12-03)
+    container_name: openmemory-qdrant
+    restart: unless-stopped
+    mem_limit: 2g
+    memswap_limit: 2g
+    volumes:
+      - openmemory_qdrant_data:/qdrant/storage
+    environment:
+      - TZ=${TZ:-UTC}
+    networks:
+      stack-net:
+        # OpenMemory connects to "mem0_store" (hardcoded in its
+        # app/utils/memory.py) and ignores QDRANT_HOST.
+        aliases: [mem0_store]
+
+  # mem0 OpenMemory API — port 9110
+  openmemory-mcp:
+    image: mem0/openmemory-mcp@sha256:b665d382a94fdc18c7bb84a647d4bebdc98d9e7fc1146fc5e559ca7f5f7f9211   # mem0/openmemory-mcp, pinned (2026-12-03)
+    container_name: openmemory-mcp
+    restart: unless-stopped
+    mem_limit: 2g
+    memswap_limit: 2g
+    ports:
+      - "127.0.0.1:19110:8765"   # :9110 via ui-gate
+    volumes:
+      # Its SQLite database (memory records, settings). In the container's
+      # own filesystem it was lost on every recreate.
+      - openmemory_data:/data
+    environment:
+      - TZ=${TZ:-UTC}
+      - USER=fvllmp
+      - OPENAI_API_KEY=not-used-locally
+      # /stateless: every mem0 call shares one system prompt, so through
+      # vllm-proxy's session path they would collapse onto one session.
+      - OPENAI_BASE_URL=http://vllm-proxy:8002/stateless/v1
+      - DATABASE_URL=sqlite:////data/openmemory.db
+      # mem0 reports usage to PostHog unless this is off.
+      - MEM0_TELEMETRY=False
+      - QDRANT_HOST=openmemory-qdrant
+      - QDRANT_PORT=6333
+    depends_on:
+      - openmemory-qdrant
+    networks:
+      - stack-net
+
+  # mem0 OpenMemory UI — port 9111
+  openmemory-ui:
+    image: mem0/openmemory-ui@sha256:c4b9578335a5cad2866f69d836476dde8ab30cdc6c181702c91a4c094cd29a2b   # mem0/openmemory-ui, pinned (2026-12-03)
+    container_name: openmemory-ui
+    restart: unless-stopped
+    mem_limit: 1g
+    memswap_limit: 1g
+    ports:
+      - "127.0.0.1:19111:3000"   # :9111 via ui-gate
+    environment:
+      - TZ=${TZ:-UTC}
+      # Resolved by the BROWSER. Empty on purpose: the image's entrypoint
+      # substitutes it into the built bundle, so API calls become
+      # same-origin /api/v1/..., which ui-gate passes to openmemory-mcp
+      # (ui_gate/servers/stack.conf). Any absolute URL works from only one
+      # address (it was localhost:9110: this host's browser only).
+      - NEXT_PUBLIC_API_URL=
+      - NEXT_PUBLIC_USER_ID=fvllmp
+    depends_on:
+      - openmemory-mcp
+    networks:
+      - stack-net
+
+  # LightRAG (upstream) — the real server, which ships its own WebUI with
+  # graph visualisation at /webui/ (port 9108).
+  #
+  # Brought up ALONGSIDE the minimal lightrag on 9104 rather than replacing
+  # it outright: 9104 currently serves the memory contract that
+  # hybrid_memory_proxy depends on, and swapping that out before this one
+  # is proven working would take the memory path down with it. Migrate the
+  # routing once this is verified.
+  #
+  # Its LLM and embeddings point at vllm-proxy, not at a model directly —
+  # same rule as everything else here, so GPU work stays behind one
+  # scheduler.
+  lightrag-ui:
+    image: ghcr.io/hkuds/lightrag@sha256:5bdbd524931b011df246fe20888d110cef691e6804c12cde636a2b746d7de27e   # ghcr.io/hkuds/lightrag, pinned (2026-12-03)
+    container_name: lightrag-ui
+    restart: unless-stopped
+    mem_limit: 4g
+    memswap_limit: 4g
+    ports:
+      - "127.0.0.1:19108:9621"   # :9108 via ui-gate
+    volumes:
+      - lightrag_ui_data:/app/data
+    environment:
+      - TZ=${TZ:-UTC}
+      - HOST=0.0.0.0
+      - PORT=9621
+      - LLM_BINDING=openai
+      - LLM_BINDING_HOST=http://vllm-proxy:8002/v1
+      - LLM_MODEL=Qwen3-Coder-Next
+      - LLM_BINDING_API_KEY=not-used-locally
+      - EMBEDDING_BINDING=openai
+      - EMBEDDING_BINDING_HOST=http://vllm-proxy:8002/v1
+      - EMBEDDING_MODEL=nomic-embed-text
+      - EMBEDDING_DIM=768
+      - EMBEDDING_BINDING_API_KEY=not-used-locally
+    networks:
+      - stack-net
+
+  # FalkorDB Browser — the real graphical UI for the graph (port 9107)
+  #
+  # falkordb itself speaks the redis protocol and serves no HTTP at all,
+  # which is why a link to :9101 could never open in a browser. This is
+  # the vendor's own UI container: connect it to falkordb:6379 and it
+  # gives you a real graph explorer with Cypher, rather than an API page.
+  falkordb-browser:
+    image: falkordb/falkordb-browser@sha256:147b53a1853e8e661ad684767fbf11fc89c8da817f02601fa43486dd85ae8805   # falkordb/falkordb-browser, pinned (2026-12-03)
+    container_name: falkordb-browser
+    restart: unless-stopped
+    mem_limit: 1g
+    memswap_limit: 1g
+    ports:
+      - "127.0.0.1:19107:3000"   # :9107 via ui-gate
+    environment:
+      - TZ=${TZ:-UTC}
+      - FALKORDB_URL=falkor://falkordb:6379
+      - NEXTAUTH_SECRET=${FALKORDB_BROWSER_SECRET:-dgx-spark-local-dev-secret}
+      # Where the sign-in redirects. It ignores forwarded headers and falls
+      # back to its own internal http://localhost:3000, so this must be the
+      # address browsers use: the VPN address (FVLLMP_HOST in .env). It was
+      # http://localhost:9107, which broke signing in from any other machine;
+      # a browser on this host now gets the ui-gate login once.
+      - AUTH_URL=http://${FVLLMP_HOST:-localhost}:9107
+    depends_on:
+      falkordb:
+        condition: service_healthy
+    networks:
+      - stack-net
+
+  # MQTT Broker — Event messaging (port 9102)
+  mqtt:
+    image: eclipse-mosquitto@sha256:6f8d8a947c506f8a2290ec65cd4bd2bc7cb4d43fb5f6271f861cb013e2ef9797   # eclipse-mosquitto, pinned (2026-12-03)
+    container_name: mqtt
+    restart: unless-stopped
+    mem_limit: 512m
+    memswap_limit: 512m
+    ports:
+      - "127.0.0.1:9102:1883"    # MQTT: loopback only
+    volumes:
+      - mqtt_data:/mosquitto/data
+      - mqtt_config:/mosquitto/config
+    environment:
+      - TZ=${TZ:-UTC}
+    networks:
+      - stack-net
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_sub -p 1883 -t '$$SYS/broker/uptime' -C 1 -W 3 -i healthcheck_probe || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  # Letta — LLM memory system (port 9103)
+  letta:
+    build:
+      context: ./letta
+      dockerfile: Dockerfile
+    image: letta-backend:latest
+    container_name: letta
+    restart: unless-stopped
+    mem_limit: 4g
+    memswap_limit: 4g
+    ports:
+      - "127.0.0.1:19103:9103"   # :9103 via ui-gate
+    volumes:
+      - letta_data:/data
+    environment:
+      - TZ=${TZ:-UTC}
+    networks:
+      - stack-net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 9103), timeout=2)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  # LightRAG — Knowledge graphs (port 9104)
+  lightrag:
+    build:
+      context: ./lightrag
+      dockerfile: Dockerfile
+    image: lightrag-backend:latest
+    container_name: lightrag
+    restart: unless-stopped
+    mem_limit: 4g
+    memswap_limit: 4g
+    ports:
+      - "127.0.0.1:19104:9104"   # :9104 via ui-gate
+    volumes:
+      - lightrag_data:/data
+    environment:
+      - TZ=${TZ:-UTC}
+    networks:
+      - stack-net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 9104), timeout=2)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  # Graphiti — Graph-based memory (port 9105)
+  graphiti:
+    build:
+      context: ./graphiti
+      dockerfile: Dockerfile
+    image: graphiti-backend:latest
+    container_name: graphiti
+    depends_on:
+      falkordb:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 4g
+    memswap_limit: 4g
+    ports:
+      - "127.0.0.1:19105:9105"   # :9105 via ui-gate
+    volumes:
+      - graphiti_data:/data
+    environment:
+      - TZ=${TZ:-UTC}
+    networks:
+      - stack-net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 9105), timeout=2)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  # Codebase Memory — Code indexing (port 9106)
+  codebase-memory:
+    build:
+      context: ./codebase-memory
+      dockerfile: Dockerfile
+    image: codebase-memory-backend:latest
+    container_name: codebase-memory
+    restart: unless-stopped
+    mem_limit: 4g
+    memswap_limit: 4g
+    ports:
+      - "127.0.0.1:19106:9106"   # :9106 via ui-gate
+    volumes:
+      - codebase_data:/data
+      # The source it indexes. READ-ONLY on purpose: this service only
+      # ever reads, and the mount is the blast radius if it were ever
+      # compromised. Secret files (.env and friends) are additionally
+      # excluded inside the indexer itself — anything indexed here can be
+      # retrieved and injected into a model prompt as "code context", so
+      # the exclusion is enforced in code rather than assumed of the mount.
+      # The projects' trees are mounted by the site (its compose override),
+      # each read-only; a node with none indexes an empty /workspace.
+      - codebase_workspace:/workspace:ro
+    environment:
+      - TZ=${TZ:-UTC}
+      # The projects to index: the cwd clients send (pearl's project key) =
+      # where that tree is mounted here. A search returns only the caller's
+      # own project's code; a project not listed gets nothing.
+      - CBM_PROJECTS=/workspace=/workspace
+      # Re-read changed files this often (seconds); POST /api/index runs a
+      # pass at once.
+      - CBM_REINDEX_S=300
+    networks:
+      - stack-net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:9106/health',timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  # ── Hybrid Memory Proxy ────────────────────────────────────────────────────
+
+  hybrid-memory-proxy:
+    build:
+      context: ./hybrid_memory_proxy
+      dockerfile: Dockerfile
+    image: hybrid-memory-proxy:0.1.0
+    container_name: hybrid-memory-proxy
+    # codebase-memory-mcp runs on the HOST, not in this compose
+    # project. On Linux host.docker.internal does not resolve unless
+    # mapped explicitly, and a container reaching for "localhost:7777"
+    # would find itself — the same trap that left trajrag_host
+    # pointing at nothing for months.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+    mem_limit: ${HMP_MEM_LIMIT:-2g}
+    memswap_limit: ${HMP_MEM_LIMIT:-2g}
+    ports:
+      - "127.0.0.1:19000:9000"   # :9000 via ui-gate
+    volumes:
+      - ./hybrid_memory_proxy/config/sys.config:/app/releases/0.1.0/sys.config:ro
+      # This node's own settings, which sys.config includes: empty here; a
+      # site mounts its own over it (its compose override).
+      - ./hybrid_memory_proxy/config/site.config:/app/releases/0.1.0/site.config:ro
+      - ./hybrid_memory_proxy/config/vm.args:/app/releases/0.1.0/vm.args:ro
+      - task_memory_data:/var/lib/hybrid_memory_proxy
+    environment:
+      - TZ=${TZ:-UTC}
+    depends_on:
+      vllm-proxy:
+        condition: service_healthy
+      mem0:
+        condition: service_healthy
+      falkordb:
+        condition: service_healthy
+      mqtt:
+        condition: service_healthy
+      letta:
+        condition: service_healthy
+      lightrag:
+        condition: service_healthy
+      graphiti:
+        condition: service_healthy
+      codebase-memory:
+        condition: service_healthy
+    networks:
+      - stack-net
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:9000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # ── TrajRAG — vllm_proxy's own trajectory memory (port 7890) ───────────────
+  #
+  # vllm_proxy has shipped a complete client for this (vllm_trajrag.erl,
+  # trajrag_enabled=true, memory_backend=trajrag) with nothing on the other
+  # end: trajrag_host defaulted to 127.0.0.1, which inside the vllm-proxy
+  # container is that container itself. Every query health-checked, failed
+  # and degraded silently. This is the server that was always missing.
+  #
+  # Deliberately NOT behind hybrid_memory_proxy: it is vllm_proxy's own
+  # internal memory, written from the compaction path, not one of the
+  # router's six backends.
+  trajrag:
+    build:
+      context: ./trajrag
+      dockerfile: Dockerfile
+    image: trajrag-backend:latest
+    container_name: trajrag
+    restart: unless-stopped
+    mem_limit: 2g
+    memswap_limit: 2g
+    ports:
+      - "127.0.0.1:17890:7890"   # :7890 via ui-gate
+    volumes:
+      - trajrag_data:/data
+    environment:
+      - TZ=${TZ:-UTC}
+    networks:
+      - stack-net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:7890/health',timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  # ── ui-gate — the login in front of every web port but pearl's ────────────
+  # nginx on the host network: it listens on each service's usual port on
+  # every interface and reaches the 127.0.0.1 publishes, including
+  # code-graph's UI on 127.0.0.1:9751 (:7777). This replaced the
+  # codebase-mcp-ui forwarder, which exposed Hermes's copy of that UI with no
+  # login, and only while Hermes ran. See ui_gate/nginx.conf;
+  # maintenance/ui_gate_password.sh sets the login.
+  ui-gate:
+    image: nginx:1.27-alpine
+    container_name: ui-gate
+    restart: unless-stopped
+    network_mode: host
+    mem_limit: 128m
+    memswap_limit: 128m
+    # The config is read from the directory mount, not a single-file
+    # mount of nginx.conf: an editor that replaces the file gives it a new
+    # inode, and a single-file mount keeps showing the old one until the
+    # container is recreated (a reload silently kept the old config).
+    command: ["nginx", "-c", "/etc/nginx/gate/nginx.conf", "-g", "daemon off;"]
+    volumes:
+      - ./ui_gate:/etc/nginx/gate:ro
+      # This DGX's federation certificate and the ones it trusts
+      # (servers/federation-tls.conf.off; maintenance/federation.sh tls).
+      - ./vllm_proxy_otp/federation/tls:/etc/nginx/fedtls:ro
+      # The releases this node passes on (servers/release-share.conf, :8403;
+      # maintenance/release.sh serve). Read-only.
+      - ${FVLLMP_RELEASES_DIR:-./releases}:/srv/release:ro
+    environment:
+      - TZ=${TZ:-UTC}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9200/__fvllmp/ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  # ── Pearl-erl — Semantic router ────────────────────────────────────────────
+
+  pearl-erl:
+    build:
+      context: ./pearl_erl
+      dockerfile: Dockerfile
+    image: pearl-erl:0.1.0
+    container_name: pearl-erl
+    restart: unless-stopped
+    mem_limit: ${PEARL_ERL_MEM_LIMIT:-2g}
+    memswap_limit: ${PEARL_ERL_MEM_LIMIT:-2g}
+    ports:
+      # Every interface: agents on this host, other containers
+      # (host.docker.internal), the LAN and the VPN. Clients need a token.
+      - "8500:8500"
+    volumes:
+      - ./pearl_erl/config/sys.config:/app/releases/0.1.0/sys.config:ro
+      # This node's own settings, which sys.config includes: empty here; a
+      # site mounts its own over it (its compose override).
+      - ./pearl_erl/config/site.config:/app/releases/0.1.0/site.config:ro
+      - ./pearl_erl/config/vm.args:/app/releases/0.1.0/vm.args:ro
+      # Token hashes and the auth mode (gitignored; maintenance/pearl_token.sh).
+      - ./pearl_erl/auth:/app/auth:ro
+    environment:
+      - TZ=${TZ:-UTC}
+    depends_on:
+      vllm-proxy:
+        condition: service_healthy
+      hybrid-memory-proxy:
+        condition: service_healthy
+      vllm-embedder:
+        condition: service_healthy
+    networks:
+      - stack-net
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8500/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # ── Stack Dashboard ────────────────────────────────────────────────────────
+
+  # Self-hosted push for the alerts DGXs pass to each other (no outside
+  # service; ntfy/server.yml, maintenance/ntfy_setup.sh). The notifier
+  # (maintenance/alert_notify.py) publishes on 127.0.0.1:2586; the owner's
+  # phone subscribes over TLS on :2443, through a port forwarded on the
+  # VPN server (when the node has no public address).
+  ntfy:
+    image: binwiederhier/ntfy:v2.11.0
+    container_name: ntfy
+    restart: unless-stopped
+    command: ["serve", "--config", "/etc/ntfy/server.yml"]
+    ports:
+      - "127.0.0.1:2586:80"
+      - "2443:443"
+    volumes:
+      - ./ntfy/server.yml:/etc/ntfy/server.yml:ro
+      - ./ntfy/tls:/etc/ntfy/tls:ro
+      - ntfy_data:/var/lib/ntfy
+    environment:
+      - TZ=${TZ:-UTC}
+      - NTFY_BASE_URL=${NTFY_BASE_URL:-}
+    mem_limit: 128m
+    memswap_limit: 128m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O- http://127.0.0.1:80/v1/health | grep -q true"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  stack-dashboard:
+    build:
+      context: ./stack_dashboard
+      dockerfile: Dockerfile
+    image: stack-dashboard:0.1.0
+    container_name: stack-dashboard
+    # codebase-memory-mcp runs on the HOST, not in this compose
+    # project. On Linux host.docker.internal does not resolve unless
+    # mapped explicitly, and a container reaching for "localhost:7777"
+    # would find itself — the same trap that left trajrag_host
+    # pointing at nothing for months.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+    mem_limit: ${STACK_DASHBOARD_MEM_LIMIT:-1g}
+    memswap_limit: ${STACK_DASHBOARD_MEM_LIMIT:-1g}
+    ports:
+      - "127.0.0.1:19200:8080"   # :9200 via ui-gate
+    volumes:
+      # Read-only: the dashboard runs this suite but must never be able to
+      # rewrite it. Reports are written to /var/lib/stack_dashboard/tests
+      # instead, which is inside the container.
+      - ./tests:/tests:ro
+    environment:
+      - TZ=${TZ:-UTC}
+      - VLLM_PROXY_URL=http://vllm-proxy:8002
+      - HYBRID_MEMORY_PROXY_URL=http://hybrid-memory-proxy:9000
+      - PEARL_ERL_URL=http://pearl-erl:8500
+      # pearl's admin token: the dashboard's calls to pearl, and the test
+      # suites it runs (tests/fvllmp_auth.py).
+      - PEARL_TOKEN=${PEARL_ADMIN_TOKEN:-}
+      # Consumed by tests/agent_simulation.py when the dashboard runs it.
+      # Service names, not 127.0.0.1: inside this container loopback is the
+      # dashboard itself, and the suite would report every service down.
+      - SIM_PEARL_URL=http://pearl-erl:8500
+      - SIM_HMP_URL=http://hybrid-memory-proxy:9000
+      - SIM_MEM0_URL=http://mem0:9100
+      - SIM_LETTA_URL=http://letta:9103
+      - SIM_LIGHTRAG_URL=http://lightrag:9104
+      - SIM_GRAPHITI_URL=http://graphiti:9105
+      - SIM_CODEBASE_URL=http://codebase-memory:9106
+      - SIM_TRAJRAG_URL=http://trajrag:7890
+    depends_on:
+      vllm-proxy:
+        condition: service_healthy
+      hybrid-memory-proxy:
+        condition: service_healthy
+      pearl-erl:
+        condition: service_healthy
+    networks:
+      - stack-net
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+networks:
+  stack-net:
+    driver: bridge
+volumes:
+  codebase_workspace:
+  vllm_guard_cache:
+  ntfy_data:
+  proxy_data:
+  proxy_state:
+  vllm_cache:
+  vllm_embedder_cache:
+  vllm_vision_cache:
+  task_memory_data:
+  mem0_data:
+  falkordb_data:
+  mqtt_data:
+  mqtt_config:
+  letta_data:
+  lightrag_data:
+  graphiti_data:
+  codebase_data:
+  trajrag_data:
+  lightrag_ui_data:
+  letta_server_data:
+  openmemory_qdrant_data:
+  openmemory_data:

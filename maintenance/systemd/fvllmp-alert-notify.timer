@@ -1,0 +1,9 @@
+[Unit]
+Description=Every minute: send new and resolved alerts to the owner
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+
+[Install]
+WantedBy=timers.target

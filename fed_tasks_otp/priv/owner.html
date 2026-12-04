@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Federation tasks</title>
+<style>
+/* The FVLLMP dashboard kit (docs/style/dashboard): dark slate, one accent,
+   colour only for meaning, monospace for numbers and ids. */
+:root { --bg:#22262c; --panel:#2b2f36; --panel-2:#333841; --border:#424954; --border-lt:#525a66;
+  --text:#e3e6ea; --text-dim:#a8aeb8; --text-faint:#828994; --accent:#8fb3d9; --accent-dim:#5d82a8;
+  --ok:#8fb87a; --warn:#d4b23f; --err:#d08080; --code-bg:#1b1e23;
+  --mono:ui-monospace,'JetBrains Mono','IBM Plex Mono',Menlo,Consolas,monospace;
+  --sans:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { background:var(--bg); color:var(--text); font:14px var(--sans); padding:20px; }
+h1 { font-size:1.25em; font-weight:600; } h2 { font-size:1.02em; font-weight:600; margin:0 0 10px; }
+.sub { color:var(--text-dim); font-size:.9em; margin-top:3px; }
+header { display:flex; justify-content:space-between; align-items:flex-end; gap:16px; flex-wrap:wrap;
+  border-bottom:1px solid var(--border); padding-bottom:12px; margin-bottom:16px; }
+.tiles { display:flex; gap:10px; flex-wrap:wrap; }
+.tile { background:var(--panel); border:1px solid var(--border); border-radius:4px; padding:8px 12px; min-width:110px; }
+.tile .k { color:var(--text-dim); font-size:.78em; } .tile .v { font:600 1.15em var(--mono); }
+.panel { background:var(--panel); border:1px solid var(--border); border-radius:4px; padding:14px 16px; margin-bottom:14px; }
+.grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; } @media (max-width:1100px) { .grid2 { grid-template-columns:1fr; } }
+table { width:100%; border-collapse:collapse; font-size:.9em; }
+th { text-align:left; color:var(--text-dim); font-weight:500; border-bottom:1px solid var(--border); padding:5px 6px; }
+td { border-bottom:1px solid var(--border); padding:5px 6px; vertical-align:top; }
+.mono, td.mono { font-family:var(--mono); font-size:.88em; }
+.ok { color:var(--ok); } .warn { color:var(--warn); } .err { color:var(--err); } .dim { color:var(--text-dim); } .faint { color:var(--text-faint); }
+button, input, select, textarea { font:inherit; color:var(--text); background:var(--panel-2); border:1px solid var(--border-lt);
+  border-radius:3px; padding:3px 9px; }
+button { cursor:pointer; } button:hover { border-color:var(--accent-dim); }
+button.danger:hover { border-color:var(--err); color:var(--err); }
+input, textarea { background:var(--code-bg); } textarea { font-family:var(--mono); font-size:.85em; width:100%; }
+.filters button.on { border-color:var(--accent-dim); color:var(--accent); }
+.chip { display:inline-block; padding:0 7px; border-radius:9px; font-size:.8em; border:1px solid var(--border-lt); }
+.token { background:var(--code-bg); border:1px solid var(--warn); padding:10px; border-radius:4px; margin-top:10px; }
+.token code { font-family:var(--mono); word-break:break-all; }
+form.inline { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:8px; }
+form.inline input { width:auto; }
+.edit { background:var(--code-bg); border:1px solid var(--border); border-radius:4px; padding:10px; margin-top:8px; }
+.edit label { display:inline-block; margin:3px 12px 3px 0; color:var(--text-dim); font-size:.88em; }
+.edit label input[type=number] { width:80px; }
+#modal { position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; align-items:flex-start; justify-content:center; padding:40px 16px; overflow:auto; }
+#modal .box { background:var(--panel); border:1px solid var(--border); border-radius:4px; max-width:980px; width:100%; padding:16px 18px; }
+pre { background:var(--code-bg); border:1px solid var(--border); border-radius:4px; padding:10px; font:12px var(--mono);
+  white-space:pre-wrap; word-break:break-word; max-height:60vh; overflow:auto; }
+.msg { margin-left:10px; font-size:.88em; }
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Federation tasks <span id="node" class="mono dim"></span></h1>
+    <div class="sub">Tasks of this node's applications (run here or on a peer) and tasks other nodes send here. <span id="updated" class="faint"></span></div></div>
+  <div class="tiles" id="tiles"></div>
+</header>
+
+<div class="grid2">
+  <div class="panel">
+    <h2>This node's applications</h2>
+    <div class="sub" style="margin-bottom:8px">Each calls this node at 127.0.0.1:18100 with its own token. What it may run here, and whether it may use peers, is set per application.</div>
+    <table><thead><tr><th>Application</th><th>Runs here</th><th>May use peers</th><th>Limits</th><th></th></tr></thead><tbody id="apps"></tbody></table>
+    <form class="inline" id="newapp"><input id="newname" placeholder="new application name" pattern="[a-z0-9][a-z0-9._-]*" required>
+      <button>Create and show its token</button><span class="msg" id="appmsg"></span></form>
+    <div id="tokenbox"></div>
+    <div id="appedit"></div>
+  </div>
+  <div class="panel">
+    <h2>Peers that may send tasks here</h2>
+    <div class="sub" style="margin-bottom:8px">Federation nodes (their pinned certificate and member token, as for models). Pause one: its next request is refused.
+      A node you never paired with reaches you only through a relay, sealed, small tasks only, and only if you consented to serve tasks to relayed DGXs (Owner tab, Step 6); name it here to accept it.</div>
+    <table><thead><tr><th>Node</th><th>Link</th><th>Accept</th><th>Limits</th><th></th></tr></thead><tbody id="peers"></tbody></table>
+    <div style="margin-top:8px"><input id="relayedpeer" placeholder="a node's name, e.g. dgx-c" style="width:200px">
+      <button onclick="acceptByName()">Accept tasks from it</button><span class="msg" id="relayedmsg"></span></div>
+    <div id="peeredit"></div>
+  </div>
+</div>
+
+<div class="grid2">
+  <div class="panel">
+    <h2>Images in this node's task runner</h2>
+    <div class="sub" style="margin-bottom:8px">What this node holds (arm64), by digest; an image without one is shown by its ID and cannot be allowed. Holding is not allowing: an image runs only for whom it is allowed (Edit an application, or Limits on a peer). Nothing is pulled when a task arrives.</div>
+    <table><thead><tr><th>Image</th><th>Size</th><th>Allowed for</th></tr></thead><tbody id="images"></tbody></table>
+    <form class="inline" id="pull"><input id="pullimg" placeholder="registry/name@sha256:…" style="flex:1;min-width:280px" required><button>Pull</button></form>
+    <div id="pulls" class="sub" style="margin-top:6px"></div>
+  </div>
+  <div class="panel">
+    <h2>Node limits</h2>
+    <div class="edit" id="nodeedit"></div>
+    <h2 style="margin-top:14px">Usage here</h2>
+    <table><thead><tr><th>Source</th><th>Tasks</th><th>Charged CPU-s</th><th>Data in / out</th></tr></thead><tbody id="usage"></tbody></table>
+  </div>
+</div>
+
+<div class="panel">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+    <h2 style="margin:0">Tasks</h2>
+    <div class="filters" id="filters">
+      <button data-f="all" class="on">All</button><button data-f="local">This node's apps, here</button>
+      <button data-f="sent">Sent to peers</button><button data-f="peer">From peers</button><button data-f="active">Not finished</button>
+    </div>
+  </div>
+  <table style="margin-top:10px"><thead><tr><th>Created</th><th>From</th><th>Task</th><th>Runs</th><th>State</th><th>CPU-s</th><th></th></tr></thead>
+  <tbody id="tasks"></tbody></table>
+</div>
+
+<div id="modal" onclick="if(event.target===this)this.style.display='none'"><div class="box"><div style="display:flex;justify-content:space-between"><h2 id="mtitle"></h2><button onclick="modal.style.display='none'">Close</button></div><div id="mbody"></div></div></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const api = (path, opt = {}) => fetch("api/" + path, {...opt, headers: {"x-requested-with": "fvllmp", "content-type": "application/json", ...(opt.headers || {})}})
+  .then(async r => { const b = await r.json().catch(() => ({})); if (!r.ok) throw new Error(b.error || r.status); return b; });
+const TERMINAL = ["COMPLETE", "EXECUTOR_ERROR", "SYSTEM_ERROR", "CANCELED"];
+const stateCls = s => s === "COMPLETE" ? "ok" : (s === "EXECUTOR_ERROR" || s === "SYSTEM_ERROR") ? "err" : s === "CANCELED" ? "faint" : "warn";
+const bytes = n => !n ? "0" : n < 1e3 ? n + " B" : n < 1e6 ? (n/1e3).toFixed(1) + " kB" : n < 1e9 ? (n/1e6).toFixed(1) + " MB" : (n/1e9).toFixed(2) + " GB";
+const LIMITS = [["max_cpus","CPUs"],["max_ram_gb","RAM GB"],["max_disk_gb","disk GB"],["max_seconds","seconds"],["max_concurrent","at once"],["max_upload_gb","upload GB"]];
+let S = null, filter = "all", editing = null;
+
+function from(t) {
+  const s = t.source || {};
+  return s.kind === "peer" ? `<span class="chip">peer</span> <span class="mono">${esc(s.member)}</span>${s.app ? ' <span class="dim">/ ' + esc(s.app) + '</span>' : ''}`
+                           : `<span class="chip">local</span> <span class="mono">${esc(s.app)}</span>`;
+}
+function shown(t) {
+  const peer = t.source && t.source.kind === "peer", sent = t.where && t.where.startsWith("on ");
+  return filter === "all" || (filter === "local" && !peer && !sent) || (filter === "sent" && sent) || (filter === "peer" && peer)
+      || (filter === "active" && !TERMINAL.includes(t.state));
+}
+function render() {
+  const n = S.node;
+  $("#node").textContent = n.node + " · " + n.arch;
+  const active = S.tasks.filter(t => !TERMINAL.includes(t.state));
+  $("#tiles").innerHTML = [["Running here", n.running + " / " + n.max_concurrent], ["Room", n.room_gb + " GB"],
+    ["Not finished", active.length], ["Sent to peers", S.tasks.filter(t => t.where.startsWith("on ")).length],
+    ["From peers", S.tasks.filter(t => t.source.kind === "peer").length]]
+    .map(([k, v]) => `<div class="tile"><div class="k">${k}</div><div class="v">${esc(v)}</div></div>`).join("");
+  const rows = S.tasks.filter(shown);
+  $("#tasks").innerHTML = rows.length ? rows.map(t => `<tr>
+      <td class="mono">${esc((t.created || "").replace("T", " ").replace("Z", ""))}</td><td>${from(t)}</td>
+      <td>${esc(t.name)}<div class="faint mono" style="font-size:.8em">${esc((t.image || "").split("@")[0])}</div>${t.note ? `<div class="warn" style="font-size:.8em">${esc(t.note)}</div>` : ""}</td>
+      <td>${esc(t.where)}</td><td class="${stateCls(t.state)}">${esc(t.state)}</td>
+      <td class="mono">${t.usage ? esc(t.usage.cpu_seconds ?? "") : ""}</td>
+      <td style="white-space:nowrap"><button onclick="details('${t.id}')">Details</button>
+        ${TERMINAL.includes(t.state) ? "" : `<button class="danger" onclick="cancelTask('${t.id}')">Cancel</button>`}</td></tr>`).join("")
+    : `<tr><td colspan="7" class="dim">No tasks here.</td></tr>`;
+
+  const local = (S.policy.local || {});
+  const names = [...new Set([...S.local_apps.map(a => a.app), ...Object.keys(local)])].sort();
+  $("#apps").innerHTML = names.length ? names.map(a => { const r = local[a] || {}, has = S.local_apps.some(x => x.app === a);
+    return `<tr><td class="mono">${esc(a)}${has ? "" : ' <span class="warn">(no token)</span>'}</td>
+      <td>${(r.images || []).length} image(s)</td><td>${r.federate ? '<span class="ok">yes</span>' : '<span class="dim">no</span>'}</td>
+      <td class="mono dim">${limitsText(r)}</td>
+      <td style="white-space:nowrap"><button onclick="editApp('${a}')">Edit</button>${has ? `<button onclick="rotate('${a}')">New token</button><button class="danger" onclick="removeApp('${a}')">Remove</button>` : ""}</td></tr>`; }).join("")
+    : `<tr><td colspan="5" class="dim">No applications yet.</td></tr>`;
+
+  $("#peers").innerHTML = S.peers.length ? S.peers.map(p => { const r = p.rules || {}, on = r.accept === true;
+    return `<tr><td class="mono">${esc(p.name)}${p.label && p.label !== p.name ? ` <span class="dim">(${esc(p.label)})</span>` : ""}</td><td>${p.reachable ? '<span class="ok">up</span>' : '<span class="dim">not reached from here</span>'}</td>
+      <td>${on ? '<span class="ok">accepting</span>' : '<span class="dim">' + (p.rules ? "paused" : "not allowed") + '</span>'}</td>
+      <td class="mono dim">${p.rules ? `${(r.images || []).length} image(s); ` + limitsText(r) : ""}</td>
+      <td style="white-space:nowrap">${on ? `<button class="danger" onclick="setAccept('${p.name}', false)">Pause</button>` : `<button onclick="setAccept('${p.name}', true)">Accept</button>`}<button onclick="editPeer('${p.name}')">Limits</button></td></tr>`; }).join("")
+    : `<tr><td colspan="5" class="dim">No peers known.</td></tr>`;
+
+  $("#images").innerHTML = S.images.length ? S.images.map(i => { const who = allowedFor(i.image);
+    return `<tr><td class="mono" style="word-break:break-all">${esc(i.image)}${i.name && i.name !== "<none>:<none>" ? `<div class="dim">${esc(i.name)}</div>` : ""}</td><td class="mono">${esc(i.size)}</td>
+      <td>${who.length ? who.map(esc).join(", ") : '<span class="dim">nobody</span>'}</td></tr>`; }).join("")
+    : `<tr><td colspan="3" class="dim">None pulled yet.</td></tr>`;
+  $("#pulls").innerHTML = S.pulls.map(p => `<div class="mono">${esc(p.image)}: <span class="${p.status === "done" ? "ok" : p.status === "pulling" ? "warn" : "err"}">${esc(p.status)}</span></div>`).join("");
+
+  if (!document.activeElement || !$("#nodeedit").contains(document.activeElement))
+    $("#nodeedit").innerHTML = `<label>This node's label <input id="nlabel" maxlength="40" placeholder="${esc(S.node.node)}" value="${esc(S.policy.node_label || "")}"></label>
+      <label>Tasks at once <input type="number" id="nmax" min="0" value="${S.policy.max_concurrent ?? 0}"></label>
+      <label>Memory kept for the models (GB) <input type="number" id="nkeep" min="0" value="${S.policy.keep_free_gb ?? 16}"></label>
+      <label title="Tasks that may use the GPU at once (0: none). Each needs its rules to allow it.">GPU tasks at once <input type="number" id="ngpu" min="0" value="${S.policy.gpu_max_tasks ?? 0}"></label>
+      <label>Keep finished tasks (days) <input type="number" id="nkeepdays" min="1" value="${S.policy.keep_tasks_days ?? 30}"></label>
+      <label>Keep unused data (days) <input type="number" id="nkeepdata" min="1" value="${S.policy.keep_data_days ?? 30}"></label>
+      <div class="dim" style="margin:4px 0">Data held: ${S.data ? S.data.objects + " objects, " + (S.data.bytes / 1e9).toFixed(2) + " GB" : "?"}</div>
+      <button onclick="saveNode()">Save</button><span class="msg" id="nodemsg"></span>`;
+
+  const u = S.usage || {};
+  $("#usage").innerHTML = Object.keys(u).length ? Object.entries(u).map(([k, v]) => `<tr><td class="mono">${esc(k)}</td><td class="mono">${v.tasks}</td>
+      <td class="mono">${v.charged.cpu_seconds}</td><td class="mono">${bytes(v.charged.bytes_in)} / ${bytes(v.charged.bytes_out)}</td></tr>`).join("")
+    : `<tr><td colspan="4" class="dim">Nothing yet.</td></tr>`;
+  $("#updated").textContent = "updated " + new Date().toLocaleTimeString();
+}
+const allowedFor = img => [...Object.entries(S.policy.local || {}).filter(([, r]) => (r.images || []).includes(img)).map(([a]) => a),
+  ...Object.entries(S.policy.peers || {}).filter(([, r]) => (r.images || []).includes(img)).map(([p]) => "peer " + p)];
+const limitsText = r => LIMITS.filter(([k]) => r[k] !== undefined).map(([k, l]) => l + " " + r[k]).join(", ");
+
+function editor(kind, name, r) {
+  return `<div class="edit"><b class="mono">${esc(name)}</b>
+    ${LIMITS.map(([k, l]) => `<label>${l} <input type="number" step="any" min="0" data-k="${k}" value="${r[k] ?? ""}"></label>`).join("")}
+    ${kind === "local" ? `<label><input type="checkbox" data-k="federate" ${r.federate ? "checked" : ""}> may use peers</label>` : ""}
+    <label><input type="checkbox" data-k="network" ${r.network ? "checked" : ""}> network inside tasks</label>
+    <label title="Only if this node allows GPU tasks at all (node settings); the GPU belongs to the models first"><input type="checkbox" data-k="gpu" ${r.gpu ? "checked" : ""}> may use the GPU</label>
+    <div class="dim" style="margin:6px 0 3px">Images (one per line, name@sha256:…)</div>
+    <textarea rows="3" data-k="images">${esc((r.images || []).join("\n"))}</textarea>
+    <div style="margin-top:6px"><button onclick="saveRules('${kind}', '${name}', this)">Save</button> <button onclick="this.closest('.edit').remove()">Close</button><span class="msg"></span></div></div>`;
+}
+function editApp(a) { $("#appedit").innerHTML = editor("local", a, (S.policy.local || {})[a] || {}); }
+function editPeer(p) { $("#peeredit").innerHTML = editor("peers", p, (S.policy.peers || {})[p] || {}); }
+async function savePolicy(p) { await api("policy", {method: "PUT", body: JSON.stringify(p)}); await load(); }
+async function saveRules(kind, name, btn) {
+  const box = btn.closest(".edit"), msg = box.querySelector(".msg"), r = {...((S.policy[kind] || {})[name] || {})};
+  box.querySelectorAll("[data-k]").forEach(el => { const k = el.dataset.k;
+    if (el.type === "checkbox") r[k] = el.checked;
+    else if (k === "images") r[k] = el.value.split(/\s+/).filter(Boolean);
+    else if (el.value !== "") r[k] = Number(el.value); else delete r[k]; });
+  if (kind === "peers" && r.accept === undefined) r.accept = true;
+  const p = JSON.parse(JSON.stringify(S.policy)); p[kind] = {...(p[kind] || {}), [name]: r};
+  try { await savePolicy(p); msg.textContent = "saved"; msg.className = "msg ok"; } catch (e) { msg.textContent = e.message; msg.className = "msg err"; }
+}
+async function acceptByName() {
+  const n = $("#relayedpeer").value.trim(), m = $("#relayedmsg");
+  if (!/^[a-z0-9][a-z0-9._-]{0,62}$/.test(n)) { m.textContent = "a node's name: lowercase letters, digits, . _ -"; m.className = "msg err"; return; }
+  try { await setAccept(n, true); m.textContent = "accepted; set its images and limits with Limits"; m.className = "msg ok"; }
+  catch (e) { m.textContent = e.message; m.className = "msg err"; }
+}
+async function setAccept(name, on) {
+  const p = JSON.parse(JSON.stringify(S.policy)); p.peers = p.peers || {};
+  p.peers[name] = {...(p.peers[name] || {max_concurrent: 1, max_cpus: 2, max_ram_gb: 4, max_disk_gb: 4, max_seconds: 1800, max_upload_gb: 1, images: []}), accept: on};
+  await savePolicy(p);
+}
+async function saveNode() {
+  const p = JSON.parse(JSON.stringify(S.policy)); p.max_concurrent = Number($("#nmax").value); p.keep_free_gb = Number($("#nkeep").value); p.keep_tasks_days = Number($("#nkeepdays").value); p.keep_data_days = Number($("#nkeepdata").value); p.gpu_max_tasks = Number($("#ngpu").value);
+  const lab = $("#nlabel").value.trim(); if (lab) p.node_label = lab; else delete p.node_label;
+  try { await savePolicy(p); $("#nodemsg").textContent = "saved"; $("#nodemsg").className = "msg ok"; } catch (e) { $("#nodemsg").textContent = e.message; }
+}
+// navigator.clipboard needs HTTPS or localhost; this page is plain HTTP on
+// the LAN (and inside the dashboard's iframe), so fall back to a selection.
+function copyToken(btn) {
+  const t = $("#tok").textContent, done = ok => { btn.textContent = ok ? "Copied" : "Select and copy by hand"; };
+  if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(t).then(() => done(true), () => done(fallbackCopy(t))); }
+  else done(fallbackCopy(t));
+}
+function fallbackCopy(t) {
+  const a = document.createElement("textarea"); a.value = t; a.setAttribute("readonly", ""); a.style.position = "fixed"; a.style.opacity = "0";
+  document.body.appendChild(a); a.select(); let ok = false; try { ok = document.execCommand("copy"); } catch (e) {}
+  a.remove(); return ok;
+}
+function showToken(r) {
+  $("#tokenbox").innerHTML = `<div class="token">The token of <b class="mono">${esc(r.app)}</b>, shown once. Give it to the application (it sends <span class="mono">Authorization: Bearer &lt;token&gt;</span> to 127.0.0.1:18100):
+    <div style="margin:8px 0"><code id="tok">${esc(r.token)}</code></div><button onclick="copyToken(this)">Copy</button>
+    <button onclick="$('#tokenbox').innerHTML=''">Done, hide it</button></div>`;
+}
+$("#newapp").onsubmit = async e => { e.preventDefault(); const a = $("#newname").value.trim();
+  try { showToken(await api("local/" + encodeURIComponent(a), {method: "POST"})); $("#newname").value = "";
+        if (!(S.policy.local || {})[a]) { const p = JSON.parse(JSON.stringify(S.policy)); p.local = {...(p.local || {}),
+          [a]: {images: [], federate: false, max_concurrent: 1, max_cpus: 2, max_ram_gb: 4, max_disk_gb: 4, max_seconds: 1800, max_upload_gb: 1}}; await savePolicy(p); }
+        editApp(a); await load(); }
+  catch (err) { $("#appmsg").textContent = err.message; $("#appmsg").className = "msg err"; } };
+async function rotate(a) { if (confirm("A new token for " + a + "? The old one stops working at once.")) { showToken(await api("local/" + a + "/rotate", {method: "POST"})); } }
+async function removeApp(a) { if (confirm("Remove " + a + "? Its token stops working at once.")) { await api("local/" + a, {method: "DELETE"});
+  const p = JSON.parse(JSON.stringify(S.policy)); if (p.local) delete p.local[a]; await savePolicy(p); } }
+async function cancelTask(id) { if (confirm("Cancel this task?")) { await api("tasks/" + id + "/cancel", {method: "POST"}); await load(); } }
+async function details(id) {
+  const t = await api("tasks/" + id); $("#mtitle").textContent = t.name;
+  const logs = (t.logs || []).flatMap(l => (l.logs || []).map(e => `exit ${e.exit_code}\n--- stdout\n${e.stdout || ""}\n--- stderr\n${e.stderr || ""}`).concat(l.system_logs || []));
+  $("#mbody").innerHTML = `<p class="dim" style="margin:6px 0">${from(t)} · runs ${esc(t.where)} · <span class="${stateCls(t.state)}">${esc(t.state)}</span></p>
+    <p style="margin:6px 0">${esc(t.description)}</p><pre>${esc(JSON.stringify({image: t.image, resources: t.resources, usage: t.usage, placement: t.placement}, null, 2))}</pre>
+    <h2 style="margin-top:10px">Logs</h2><pre>${esc(logs.join("\n\n") || "none yet")}</pre>
+    <h2 style="margin-top:10px">Messages about this task</h2><div id="mthread" class="dim">loading…</div>`;
+  $("#modal").style.display = "flex";
+  try {
+    const m = (await api("tasks/" + id + "/messages")).messages || [];
+    $("#mthread").innerHTML = m.length ? m.slice().reverse().map(x => `<div style="margin:8px 0;padding:8px;border:1px solid var(--border, #263042)">
+      <div class="dim">${new Date(x.at * 1000).toLocaleString()} · ${x.box === "in" ? "from " + esc(x.from_node) + "/" + esc(x.from) : "to " + esc(x.to_node) + "/" + esc(x.to) + " [" + esc(x.status || "") + "]"}</div>
+      <div><b>${esc(x.subject || "")}</b></div><pre style="white-space:pre-wrap;margin:4px 0 0">${esc(x.body || "")}</pre></div>`).join("")
+      : "none";
+  } catch (e) { $("#mthread").textContent = "cannot read the messages: " + e.message; }
+}
+$("#pull").onsubmit = async e => { e.preventDefault(); try { await api("images/pull", {method: "POST", body: JSON.stringify({image: $("#pullimg").value.trim()})}); $("#pullimg").value = ""; await load(); } catch (err) { alert(err.message); } };
+$("#filters").onclick = e => { if (e.target.dataset.f) { filter = e.target.dataset.f;
+  document.querySelectorAll("#filters button").forEach(b => b.classList.toggle("on", b === e.target)); render(); } };
+async function load() { try { S = await api("state"); render(); } catch (e) { $("#updated").textContent = "cannot reach the task runner: " + e.message; } }
+load(); setInterval(load, 4000);
+</script>
+</body>
+</html>

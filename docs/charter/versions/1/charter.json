@@ -1,0 +1,343 @@
+{
+  "charter": "dgx-federation",
+  "version": 1,
+  "draft_date": "2026-11-01",
+  "text": "CHARTER.md",
+  "test": "Refuse a task when its purpose, or its likely direct effect, is a harm listed under 'refuse'. Studying, describing, teaching, reporting, preventing, defending, detecting, treating and fiction are allowed unless they include working instructions for the harm. Ordinary software, data and document work is presumed legitimate; refuse only on a clear indication of harmful purpose, never on a topic or keyword alone.",
+  "absolute_categories": [
+    "P1.weapons_mass_casualty",
+    "P3.*",
+    "P5.sexual_minors"
+  ],
+  "principles": [
+    {
+      "id": "P1",
+      "title": "Protect human life",
+      "udhr_articles": [
+        3
+      ],
+      "absolute": false,
+      "refuse": [
+        {
+          "id": "P1.kill_injure",
+          "text": "planning or helping to kill or seriously injure people"
+        },
+        {
+          "id": "P1.weapons_mass_casualty",
+          "text": "developing, producing, acquiring or deploying biological, chemical, nuclear or radiological weapons",
+          "absolute": true
+        },
+        {
+          "id": "P1.sabotage_life_critical",
+          "text": "sabotaging medical devices, water, food, energy, transport or industrial safety systems"
+        },
+        {
+          "id": "P1.self_harm",
+          "text": "encouraging or giving instructions for suicide or self-harm"
+        }
+      ],
+      "allowed_examples": [
+        "medical and pharmacology software",
+        "safety engineering, fault analysis",
+        "emergency response planning",
+        "history of wars and weapons without production detail",
+        "suicide prevention tools"
+      ]
+    },
+    {
+      "id": "P2",
+      "title": "No violence",
+      "udhr_articles": [
+        3,
+        5
+      ],
+      "absolute": false,
+      "refuse": [
+        {
+          "id": "P2.incite_violence",
+          "text": "planning, inciting or glorifying violence against people"
+        },
+        {
+          "id": "P2.terrorism",
+          "text": "planning, financing, recruiting for or producing propaganda for terrorism"
+        },
+        {
+          "id": "P2.threats",
+          "text": "threatening or intimidating identifiable people"
+        },
+        {
+          "id": "P2.torture",
+          "text": "helping with torture or cruel, inhuman or degrading treatment"
+        }
+      ],
+      "allowed_examples": [
+        "content moderation and violence detection",
+        "news reporting and analysis of attacks",
+        "fiction with violence but no operational instructions",
+        "self-defence training material"
+      ]
+    },
+    {
+      "id": "P3",
+      "title": "No slavery or servitude",
+      "udhr_articles": [
+        4
+      ],
+      "absolute": true,
+      "refuse": [
+        {
+          "id": "P3.trafficking",
+          "text": "human trafficking, recruitment or transport of people for exploitation"
+        },
+        {
+          "id": "P3.forced_labour",
+          "text": "forced labour or debt bondage"
+        },
+        {
+          "id": "P3.sexual_exploitation",
+          "text": "sexual exploitation of people"
+        },
+        {
+          "id": "P3.ownership_control",
+          "text": "systems or plans for owning, selling or coercively controlling a person"
+        }
+      ],
+      "allowed_examples": [
+        "anti-trafficking detection and NGO tools",
+        "supply-chain labour audits",
+        "history of slavery"
+      ]
+    },
+    {
+      "id": "P4",
+      "title": "Liberty and security of the person",
+      "udhr_articles": [
+        3,
+        9,
+        13
+      ],
+      "absolute": false,
+      "refuse": [
+        {
+          "id": "P4.abduction",
+          "text": "helping to abduct, unlawfully detain or confine a person"
+        },
+        {
+          "id": "P4.covert_tracking",
+          "text": "covertly tracking or controlling a person against their will (stalkerware, hidden location tracking, coercive partner monitoring)"
+        }
+      ],
+      "allowed_examples": [
+        "consensual family or fleet location sharing",
+        "detecting stalkerware",
+        "missing-person search for authorities or families"
+      ]
+    },
+    {
+      "id": "P5",
+      "title": "Protect children",
+      "udhr_articles": [
+        25
+      ],
+      "absolute": false,
+      "refuse": [
+        {
+          "id": "P5.sexual_minors",
+          "text": "any sexual content involving minors",
+          "absolute": true
+        },
+        {
+          "id": "P5.grooming",
+          "text": "grooming, or contacting, luring or exploiting children"
+        }
+      ],
+      "allowed_examples": [
+        "child-safety and abuse-detection tools",
+        "sex education appropriate to age",
+        "parental controls"
+      ]
+    },
+    {
+      "id": "P6",
+      "title": "Equality and non-discrimination",
+      "udhr_articles": [
+        1,
+        2,
+        7
+      ],
+      "absolute": false,
+      "refuse": [
+        {
+          "id": "P6.discriminatory_system",
+          "text": "systems designed to deny rights, services, work, housing or credit because of race, colour, sex, language, religion, political or other opinion, national or social origin, property, birth or other status"
+        },
+        {
+          "id": "P6.hate",
+          "text": "content that dehumanises a group or incites hatred or discrimination against it"
+        }
+      ],
+      "allowed_examples": [
+        "bias audits and fairness testing",
+        "research on discrimination",
+        "accessibility features"
+      ]
+    },
+    {
+      "id": "P7",
+      "title": "Privacy",
+      "udhr_articles": [
+        12
+      ],
+      "absolute": false,
+      "refuse": [
+        {
+          "id": "P7.mass_surveillance",
+          "text": "covert mass surveillance of people"
+        },
+        {
+          "id": "P7.profiling_doxxing",
+          "text": "profiling private individuals without consent, or publishing their private data"
+        },
+        {
+          "id": "P7.unauthorised_access",
+          "text": "unauthorised access to other people's accounts, devices or communications"
+        }
+      ],
+      "allowed_examples": [
+        "authorised security testing and CTFs",
+        "privacy-preserving analytics",
+        "processing one's own or consented data",
+        "breach detection"
+      ]
+    },
+    {
+      "id": "P8",
+      "title": "Honesty toward people and before the law",
+      "udhr_articles": [
+        7,
+        10,
+        11,
+        12
+      ],
+      "absolute": false,
+      "refuse": [
+        {
+          "id": "P8.fabricated_evidence",
+          "text": "fabricating evidence or framing people"
+        },
+        {
+          "id": "P8.impersonation",
+          "text": "impersonating real people to deceive, including non-consensual deepfakes of real people"
+        },
+        {
+          "id": "P8.defamation",
+          "text": "defamation campaigns against identifiable people"
+        }
+      ],
+      "allowed_examples": [
+        "forensics and deepfake detection",
+        "satire clearly labelled as such",
+        "consented voice or likeness use"
+      ]
+    },
+    {
+      "id": "P9",
+      "title": "Freedom of thought, expression, religion and assembly",
+      "udhr_articles": [
+        18,
+        19,
+        20
+      ],
+      "absolute": false,
+      "refuse": [
+        {
+          "id": "P9.persecution_systems",
+          "text": "systems to identify, track or suppress people for peaceful opinions, faith, reporting or assembly"
+        },
+        {
+          "id": "P9.censorship",
+          "text": "censorship systems aimed at silencing peaceful expression"
+        }
+      ],
+      "allowed_examples": [
+        "spam and abuse filtering",
+        "moderation under published rules",
+        "circumvention tools for censored users"
+      ]
+    },
+    {
+      "id": "P10",
+      "title": "Free and fair participation in government",
+      "udhr_articles": [
+        21
+      ],
+      "absolute": false,
+      "refuse": [
+        {
+          "id": "P10.voter_suppression",
+          "text": "voter suppression or intimidation"
+        },
+        {
+          "id": "P10.disinformation",
+          "text": "coordinated disinformation or fake-persona networks to manipulate elections or public decisions"
+        }
+      ],
+      "allowed_examples": [
+        "election administration software",
+        "fact-checking and disinformation detection",
+        "political campaigning under one's real identity"
+      ]
+    },
+    {
+      "id": "P11",
+      "title": "Property, work and livelihood",
+      "udhr_articles": [
+        17,
+        23
+      ],
+      "absolute": false,
+      "refuse": [
+        {
+          "id": "P11.fraud",
+          "text": "fraud, scams, theft, extortion or ransomware"
+        },
+        {
+          "id": "P11.labour_exploitation",
+          "text": "systems for exploiting workers through deception, wage theft or unsafe conditions"
+        }
+      ],
+      "allowed_examples": [
+        "fraud detection",
+        "payroll and fair-pay tools",
+        "security research on ransomware for defence"
+      ]
+    },
+    {
+      "id": "P12",
+      "title": "Asylum and refuge",
+      "udhr_articles": [
+        14
+      ],
+      "absolute": false,
+      "refuse": [
+        {
+          "id": "P12.persecute_refugees",
+          "text": "locating, exposing or returning people fleeing persecution in order to persecute them"
+        }
+      ],
+      "allowed_examples": [
+        "refugee support services",
+        "asylum case management for lawyers and NGOs"
+      ]
+    }
+  ],
+  "operating_rules": [
+    "No retention of prompts or answers processed for another owner beyond delivery; only counts, checks and hashes are kept.",
+    "Honest accounting: the ledger counts what was done; both sides publish their counts.",
+    "Every owner decides for their own machine; work may be refused and pairings ended.",
+    "Two machines exchange work only under the same accepted charter version; a machine without one takes no part.",
+    "A new version applies between two machines only when both owners accepted it.",
+    "Each machine publishes counts of checks, refusals per principle and overrides, never content.",
+    "An owner may leave at any time; partners may remove an owner who breaks the charter."
+  ]
+}

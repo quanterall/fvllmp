@@ -1,0 +1,617 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Node owner</title>
+<style>
+/* The FVLLMP dashboard kit (docs/style/dashboard): dark slate, one accent,
+   colour only for meaning, monospace for numbers and ids. */
+:root { --bg:#22262c; --panel:#2b2f36; --panel-2:#333841; --border:#424954; --border-lt:#525a66;
+  --text:#e3e6ea; --text-dim:#a8aeb8; --text-faint:#828994; --accent:#8fb3d9; --accent-dim:#5d82a8;
+  --ok:#8fb87a; --warn:#d4b23f; --err:#d08080; --code-bg:#1b1e23;
+  --mono:ui-monospace,'JetBrains Mono','IBM Plex Mono',Menlo,Consolas,monospace;
+  --sans:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { background:var(--bg); color:var(--text); font:14px var(--sans); padding:20px; max-width:1100px; }
+h1 { font-size:1.25em; font-weight:600; } h2 { font-size:1.02em; font-weight:600; margin:0 0 8px; }
+p { line-height:1.45; } p + p { margin-top:6px; }
+.sub { color:var(--text-dim); font-size:.9em; margin-top:3px; }
+header { border-bottom:1px solid var(--border); padding-bottom:12px; margin-bottom:16px; }
+.panel { background:var(--panel); border:1px solid var(--border); border-radius:4px; padding:14px 16px; margin-bottom:14px; }
+.why { color:var(--text-dim); font-size:.9em; margin-bottom:10px; }
+table { width:100%; border-collapse:collapse; font-size:.9em; margin-top:8px; }
+th { text-align:left; color:var(--text-dim); font-weight:500; border-bottom:1px solid var(--border); padding:5px 6px; }
+td { border-bottom:1px solid var(--border); padding:6px; vertical-align:top; }
+.mono { font-family:var(--mono); font-size:.88em; }
+.ok { color:var(--ok); } .warn { color:var(--warn); } .err { color:var(--err); } .dim { color:var(--text-dim); }
+button, input { font:inherit; color:var(--text); background:var(--panel-2); border:1px solid var(--border-lt); border-radius:3px; padding:4px 10px; }
+button { cursor:pointer; margin:2px 4px 2px 0; } button:hover:not(:disabled) { border-color:var(--accent-dim); }
+button.primary { border-color:var(--accent-dim); color:var(--accent); }
+button:disabled { opacity:.45; cursor:not-allowed; }
+input { background:var(--code-bg); }
+label { display:block; margin:8px 0 3px; color:var(--text-dim); font-size:.88em; }
+.row { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; }
+.chip { display:inline-block; padding:0 7px; border-radius:9px; font-size:.8em; border:1px solid var(--border-lt); margin-right:4px; }
+.chip.ok { border-color:var(--ok); } .chip.warn { border-color:var(--warn); }
+.msg { margin-left:8px; font-size:.9em; }
+#modal { position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; align-items:flex-start; justify-content:center; padding:40px 16px; overflow:auto; }
+#modal .box { background:var(--panel); border:1px solid var(--border-lt); border-radius:4px; padding:16px; width:min(760px, 100%); }
+pre { background:var(--code-bg); border:1px solid var(--border); padding:10px; border-radius:4px; font:12px var(--mono); white-space:pre-wrap; margin-top:8px; }
+button.on { outline:2px solid var(--accent, #6ab0ff); }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Node owner</h1>
+  <div class="sub">What only you, this node's owner, decide. Your passphrase stays in this browser: the node keeps your key only encrypted with it.</div>
+</header>
+
+<div class="panel" id="msgpanel"></div>
+<div class="panel" id="ownerpanel"></div>
+<div class="panel" id="relpanel"></div>
+<div class="panel" id="partnerpanel"></div>
+<div class="panel" id="charterpanel"></div>
+<div class="panel" id="refusalpanel"></div>
+<div class="panel" id="keypanel"></div>
+<div class="panel" id="relaypanel"></div>
+
+<div id="modal" onclick="if(event.target===this)closeModal()"><div class="box" id="mbox"></div></div>
+
+<script src="owner-crypto.js"></script>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let S = null;
+
+async function api(path, body) {
+  const r = await fetch("api/" + path, body === undefined ? {} :
+    {method: "POST", headers: {"content-type": "application/json", "x-requested-with": "fvllmp"}, body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+  return j;
+}
+function closeModal() { $("#modal").style.display = "none"; }
+function modal(html) { $("#mbox").innerHTML = html; $("#modal").style.display = "flex"; }
+
+// The passphrase, asked in this page only; resolves to the decrypted key (it never leaves the browser).
+function askKey(why) {
+  return new Promise((resolve, reject) => {
+    modal(`<h2>Your passphrase</h2><p class="why">${esc(why)}</p>
+      <input type="password" id="pp" name="fvllmp-owner-passphrase" autocomplete="one-time-code" data-lpignore="true" data-1p-ignore
+             spellcheck="false" style="width:100%">
+      <label class="dim" style="font-size:.85em"><input type="checkbox" id="ppshow"> show what is typed</label>
+      <div style="margin-top:10px"><button class="primary" id="ppok">Sign</button><button id="ppno">Cancel</button><span class="msg" id="ppmsg"></span></div>`);
+    // Not the browser's saved password for this site (the gate's login): it
+    // must never be filled in here, nor typed after.
+    $("#pp").value = ""; setTimeout(() => { $("#pp").value = ""; $("#pp").focus(); }, 50);
+    $("#ppshow").onchange = () => { $("#pp").type = $("#ppshow").checked ? "text" : "password"; };
+    const go = async () => {
+      $("#ppmsg").textContent = "opening your key…"; $("#ppmsg").className = "msg dim";
+      try {
+        const {pem} = await api("owner/key");
+        // As typed; then without spaces around it (a paste), and in both
+        // Unicode forms a keyboard may produce: openssl took the bytes typed.
+        const v = $("#pp").value;
+        let key = null, err = null;
+        for (const t of [...new Set([v, v.trim(), v.normalize("NFC"), v.normalize("NFD")])]) {
+          try { key = await FvllmpOwnerCrypto.loadKey(pem, t); break; } catch (e) { err = e; }
+        }
+        if (!key) throw err;
+        closeModal(); resolve(key);
+      } catch (e) {
+        $("#ppmsg").textContent = e.message === "wrong passphrase"
+          ? "wrong passphrase: tick \"show\" and check the field (a browser may fill in a saved login password)" : e.message;
+        $("#ppmsg").className = "msg err";
+      }
+    };
+    $("#ppok").onclick = go; $("#pp").onkeydown = (e) => { if (e.key === "Enter") go(); };
+    $("#ppno").onclick = () => { closeModal(); reject(new Error("cancelled")); };
+  });
+}
+
+// ── your owner key ───────────────────────────────────────────────────────────
+function renderOwner() {
+  const o = S.owner;
+  if (o) {
+    $("#ownerpanel").innerHTML = `<h2>Your owner key <span class="chip ok">ready</span></h2>
+      <p>${esc(o.owner)}, owner of <b>${esc(o.node)}</b>.</p>
+      <p class="dim">Owner key <span class="mono">${esc(o.owner_sha256.replace(/(.{4})/g, "$1 ").slice(0, 39))}…</span>.
+      Partners pin it when you join; read it out to them when they ask.</p>`;
+    return;
+  }
+  $("#ownerpanel").innerHTML = `<h2>Step 1 · Your owner key</h2>
+    <p class="why">Your owner key signs what only you may decide: endorsing a release, accepting the charter, joining a node, changing the node's key.
+    It is made here, in your browser, and kept on the node only encrypted with a passphrase that only you know. Anyone who can use this computer
+    still cannot sign for you without it.</p>
+    <div class="row">
+      <div><label>Your name, as owner</label><input id="oname" style="width:260px"></div>
+      <div><label>A passphrase (at least 12 characters)</label><input id="op1" type="password" autocomplete="new-password" style="width:220px"></div>
+      <div><label>The passphrase again</label><input id="op2" type="password" autocomplete="new-password" style="width:220px"></div>
+      <div><button class="primary" onclick="createKey(this)">Create my owner key</button><span class="msg" id="omsg"></span></div>
+    </div>
+    <p class="dim" style="margin-top:8px">Write the passphrase down somewhere safe. If it is lost, the key cannot be opened again, and you would make a new one (and partners pin it again).</p>`;
+}
+async function createKey(btn) {
+  const name = $("#oname").value.trim(), p1 = $("#op1").value, p2 = $("#op2").value, m = $("#omsg");
+  const say = (t, c) => { m.textContent = t; m.className = "msg " + c; };
+  if (!name) return say("your name, please", "err");
+  if (p1.length < 12) return say("at least 12 characters", "err");
+  if (p1 !== p2) return say("the two passphrases differ", "err");
+  btn.disabled = true; say("making your key in this browser…", "dim");
+  try {
+    const k = await FvllmpOwnerCrypto.newKey(p1);
+    const key = await FvllmpOwnerCrypto.loadKey(k.pem, p1);
+    const sig = await FvllmpOwnerCrypto.sign(key, `fvllmp-owner|${S.node}|${name}|${k.fingerprint}`);
+    await api("owner/adopt", {name, pem: k.pem, pub_pem: k.pubPem, signature: sig});
+    await load();
+  } catch (e) { say(e.message, "err"); btn.disabled = false; }
+}
+
+// ── releases ─────────────────────────────────────────────────────────────────
+function l1Status() {
+  const l = S.l1;
+  if (!l) return {ok: false, text: "no L1 suite run on this node yet"};
+  const fail = (l.counts || {}).FAIL ?? 1;
+  if (!l.whole) return {ok: false, text: `the last L1 run (${l.file}) was not a whole run`};
+  if (fail) return {ok: false, text: `the last L1 run has ${fail} failure(s)`};
+  if (l.age_hours > 48) return {ok: false, text: `the last L1 run is ${Math.round(l.age_hours)} hours old (at most 48)`};
+  return {ok: true, text: `last L1 run ${l.age_hours} h ago, whole, no failure`};
+}
+function renderReleases() {
+  const l1 = l1Status(), rels = S.releases || [];
+  const reason = !S.owner ? "make your owner key first (step 1)" : !l1.ok ? l1.text : "";
+  $("#relpanel").innerHTML = `<h2>Step 2 · The release this node passes on</h2>
+    <p class="why">The federation lives as long as one node can pass it on: every node keeps the current release of its software, verified,
+    and gives it to any lab that wants to join and accepts the Manifest. <b>Endorse</b> it when your node runs it well: your owner key signs it,
+    for newcomers to check. <b>Serve</b> it, so newcomers can fetch it from this node. <b>Collect</b> your partners' endorsements, so newcomers see them all here.</p>
+    <p class="${l1.ok ? "ok" : "warn"}" style="font-size:.9em">${esc(l1.text)}</p>
+    ${rels.length ? `<table><thead><tr><th>Release</th><th>Charter</th><th>Endorsed by</th><th></th></tr></thead><tbody>${rels.map(r => `
+      <tr><td class="mono">${esc(r.version)}${r.current ? ` <span class="chip ok">${S.serving ? "served" : "current"}</span>` : ""}</td>
+        <td class="mono">${esc((r.charter_hash || "").slice(0, 12))}…${S.charter_accepted.includes(r.charter_hash) ? ' <span class="ok">accepted</span>' : ' <span class="warn">not accepted here</span>'}</td>
+        <td>${r.endorsements.length ? r.endorsements.map(e => `${esc(e.node)}${e.owner ? ` <span class="dim">(${esc(e.owner)})</span>` : ' <span class="warn">(node key only)</span>'}`).join("<br>") : '<span class="dim">nobody yet</span>'}</td>
+        <td style="white-space:nowrap">
+          <button class="primary" ${reason ? `disabled title="${esc(reason)}"` : ""} onclick="endorse('${esc(r.name)}', this)">${r.endorsed_by_me ? "Endorse again" : "Endorse"}</button>
+          <button ${r.endorsed_by_me ? "" : 'disabled title="endorse it first"'} onclick="act('serve', '${esc(r.name)}', this)">Serve</button>
+          <button onclick="act('collect', '${esc(r.name)}', this)">Collect</button>
+          <button onclick="verify('${esc(r.name)}')">Verify</button>
+          <div class="msg" id="m-${esc(r.name)}"></div></td></tr>`).join("")}</tbody></table>`
+      : '<p class="dim">No release on this node yet (~/fvllmp-releases). A partner can give you one: fetch.sh from its :8403.</p>'}`;
+}
+async function endorse(rel, btn) {
+  const m = document.getElementById("m-" + rel);
+  try {
+    const key = await askKey("Endorse " + rel + ": your owner key signs that this node checked it and runs it well.");
+    btn.disabled = true; m.textContent = "signing…"; m.className = "msg dim";
+    const {at, message} = await api("release/message", {release: rel});
+    const signature = await FvllmpOwnerCrypto.sign(key, message);
+    await api("release/endorse", {release: rel, at, signature});
+    await load();
+  } catch (e) { if (e.message !== "cancelled") { m.textContent = e.message; m.className = "msg err"; } btn.disabled = false; }
+}
+async function act(what, rel, btn) {
+  const m = document.getElementById("m-" + rel);
+  btn.disabled = true; m.textContent = what === "collect" ? "asking the partners…" : "…"; m.className = "msg dim";
+  try { const r = await api("release/" + what, {release: rel}); await load();
+        const m2 = document.getElementById("m-" + rel); if (m2) { m2.textContent = (r.output || "").split("\n").filter(Boolean).slice(-1)[0] || "done"; m2.className = "msg ok"; } }
+  catch (e) { m.textContent = e.message; m.className = "msg err"; btn.disabled = false; }
+}
+async function verify(rel) {
+  modal(`<h2>${esc(rel)}</h2><pre>checking…</pre><button onclick="closeModal()">Close</button>`);
+  try { const r = await api("release/verify?release=" + encodeURIComponent(rel));
+        modal(`<h2>${esc(rel)} <span class="chip ${r.ok ? "ok" : "warn"}">${r.ok ? "checks" : "DOES NOT CHECK"}</span></h2>
+          <pre>${esc(r.output)}</pre><p class="why">Compare each fingerprint with what that node's owner reads out to you.</p><button onclick="closeModal()">Close</button>`); }
+  catch (e) { modal(`<p class="err">${esc(e.message)}</p><button onclick="closeModal()">Close</button>`); }
+}
+
+// ── partners: joining, pinning ───────────────────────────────────────────────
+const readFile = (input) => new Promise((res, rej) => {
+  const f = input.files[0]; if (!f) return rej(new Error("choose the file first"));
+  const r = new FileReader(); r.onload = () => { try { res(JSON.parse(r.result)); } catch (e) { rej(new Error("not a JSON file")); } };
+  r.readAsText(f);
+});
+function download(name, obj) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2) + "\n"], {type: "application/json"}));
+  a.download = name; a.click();
+}
+const spaced = (h) => String(h || "").replace(/(.{4})/g, "$1 ").trim();
+function renderPartners() {
+  const ps = S.partners || [], noOwner = !S.owner;
+  const unpinned = ps.filter((p) => !p.owner);
+  $("#partnerpanel").innerHTML = `<h2>Step 3 · Partners</h2>
+    <p class="why">A partner is another node you trust, by agreement between its owner and you. No one else approves it. Joining needs a phone
+    call (or a meeting): each of you reads out your node's fingerprint, so that nobody in between can pose as the other.</p>
+    ${ps.length ? `<table><thead><tr><th>Partner</th><th>Its owner</th></tr></thead><tbody>${ps.map((p) => `<tr><td class="mono">${esc(p.name)}</td>
+      <td>${p.owner ? `${esc(p.owner)} <span class="chip ok">owner key pinned</span>` : '<span class="warn">owner key not pinned yet</span>'}</td></tr>`).join("")}</tbody></table>`
+      : '<p class="dim">No partner yet.</p>'}
+    <h2 style="margin-top:16px">Join a new partner</h2>
+    <p class="why"><b>1.</b> Download your card and send it to the other owner (mail is fine: it holds no secret). Call them, and read out your fingerprint.
+      <br><button onclick="myCard(this)">Download my card</button><span class="msg" id="cardmsg"></span></p>
+    <p class="why"><b>2.</b> When their card arrives, open it here. The node checks it; compare the fingerprint they read out to you.
+      <br><input type="file" id="cardfile" accept=".json,application/json"> <button ${noOwner ? 'disabled title="make your owner key first"' : ""} onclick="inspectCard(this)">Check their card</button></p>
+    <div id="cardcheck"></div>
+    <p class="why"><b>3.</b> When their reply arrives, open it here to finish.
+      <br><input type="file" id="replyfile" accept=".json,application/json"> <button onclick="finishReply(this)">Finish</button><span class="msg" id="finmsg"></span></p>
+    ${unpinned.length ? `<h2 style="margin-top:16px">Pin a partner's owner key</h2>
+      <p class="why">For partners joined before owner keys: their owner sends you their binding (the file owner.json, no secret), and reads out its fingerprint.
+      Once pinned, that node's key cannot be changed without its owner.</p>
+      <select id="pinname">${unpinned.map((p) => `<option>${esc(p.name)}</option>`).join("")}</select>
+      <input type="file" id="pinfile" accept=".json,application/json"> <button ${noOwner ? 'disabled title="make your owner key first"' : ""} onclick="inspectPin(this)">Check it</button>
+      <div id="pincheck"></div>` : ""}`;
+}
+async function myCard(btn) {
+  const m = $("#cardmsg");
+  try { const r = await api("join/card"); download(`${S.node}.card.json`, r.card);
+        m.innerHTML = `downloaded. Read out: <span class="mono">${esc(r.fingerprint)}</span>`; m.className = "msg ok"; }
+  catch (e) { m.textContent = e.message; m.className = "msg err"; }
+}
+async function inspectCard(btn) {
+  const box = $("#cardcheck");
+  try {
+    const card = await readFile($("#cardfile"));
+    const d = await api("join/inspect", {card});
+    box.innerHTML = `<div class="panel" style="background:var(--code-bg)">
+      <p><b>${esc(d.node)}</b>${d.owner ? `, owner <b>${esc(d.owner)}</b>` : ""} · ${esc(d.address)}</p>
+      <p class="ok" style="font-size:.9em">✓ its certificate and its card match · ✓ its owner accepted the same charter (${esc(d.charter_accepted_by)}) ·
+        ✓ it passes the federation on (${esc(d.release)})${d.owner ? " · ✓ its owner key is bound to it" : ""}</p>
+      <p style="margin-top:8px">Their fingerprint: <span class="mono" style="font-size:1.05em">${esc(spaced(d.cert_sha256))}</span></p>
+      <label>Type the first 8 characters their owner read out to you</label>
+      <input id="typed" style="width:120px" class="mono"> <button class="primary" onclick="acceptCard(this)">Accept, with my owner key</button><span class="msg" id="accmsg"></span></div>`;
+    box.dataset.card = JSON.stringify(card); box.dataset.at = d.at; box.dataset.message = d.message; box.dataset.fp = d.cert_sha256;
+  } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+}
+async function acceptCard(btn) {
+  const box = $("#cardcheck"), m = $("#accmsg"), typed = $("#typed").value.replace(/\s/g, "").toLowerCase();
+  if (typed !== box.dataset.fp.slice(0, 8)) { m.textContent = "not the same: do not join until the fingerprints match"; m.className = "msg err"; return; }
+  try {
+    const key = await askKey("Accept this node as a partner: your owner key signs your consent.");
+    btn.disabled = true; m.textContent = "accepting…"; m.className = "msg dim";
+    const signature = await FvllmpOwnerCrypto.sign(key, box.dataset.message);
+    const r = await api("join/accept", {card: JSON.parse(box.dataset.card), at: box.dataset.at, typed, signature});
+    download(r.file, r.reply);
+    m.textContent = "accepted. The reply is downloaded: send it to their owner (it is encrypted, only their node can open it)."; m.className = "msg ok";
+    await load();
+  } catch (e) { if (e.message !== "cancelled") { m.textContent = e.message; m.className = "msg err"; } btn.disabled = false; }
+}
+async function finishReply(btn) {
+  const m = $("#finmsg");
+  try { const reply = await readFile($("#replyfile")); btn.disabled = true; m.textContent = "finishing…"; m.className = "msg dim";
+        await api("join/finish", {reply}); await load(); }
+  catch (e) { m.textContent = e.message; m.className = "msg err"; btn.disabled = false; }
+}
+async function inspectPin(btn) {
+  const box = $("#pincheck"), name = $("#pinname").value;
+  try {
+    const binding = await readFile($("#pinfile"));
+    const d = await api("owner/pin-inspect", {name, binding});
+    box.innerHTML = `<div class="panel" style="background:var(--code-bg)"><p>${esc(d.owner)}, owner of <b>${esc(d.node)}</b> ✓ bound to the certificate pinned here</p>
+      <p style="margin-top:6px">Owner key fingerprint: <span class="mono">${esc(spaced(d.owner_sha256))}</span></p>
+      <label>Type the first 8 characters ${esc(d.owner)} read out to you</label>
+      <input id="pintyped" style="width:120px" class="mono"> <button class="primary" onclick="pin(this)">Pin, with my owner key</button><span class="msg" id="pinmsg"></span></div>`;
+    Object.assign(box.dataset, {binding: JSON.stringify(binding), name, at: d.at, message: d.message, fp: d.owner_sha256});
+  } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+}
+async function pin(btn) {
+  const box = $("#pincheck"), m = $("#pinmsg"), typed = $("#pintyped").value.replace(/\s/g, "").toLowerCase();
+  if (typed !== box.dataset.fp.slice(0, 8)) { m.textContent = "not the same: nothing pinned"; m.className = "msg err"; return; }
+  try {
+    const key = await askKey("Pin this owner key: your owner key signs your consent.");
+    btn.disabled = true;
+    const signature = await FvllmpOwnerCrypto.sign(key, box.dataset.message);
+    await api("owner/pin", {name: box.dataset.name, binding: JSON.parse(box.dataset.binding), at: box.dataset.at, typed, signature});
+    await load();
+  } catch (e) { if (e.message !== "cancelled") { m.textContent = e.message; m.className = "msg err"; } btn.disabled = false; }
+}
+
+// ── the charter ──────────────────────────────────────────────────────────────
+let C = null;
+async function renderCharter() {
+  try { C = await api("charter"); } catch (e) { $("#charterpanel").innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  const h = C.hash, noOwner = !S.owner;
+  const unsigned = (C.unsigned || []).length ? `<p class="warn" style="margin-top:8px">Accepted before your owner key, signed by the node only:
+    ${C.unsigned.map((u) => `version ${esc(String(u.version))} <span class="mono">${esc(u.hash.slice(0, 12))}…</span>
+      <button ${noOwner ? "disabled" : ""} onclick="ownerSignCharter('${esc(u.hash)}', this)">Sign it with my owner key</button>`).join(" ")}
+    <span class="msg" id="osmsg"></span></p><p class="why">Partners will soon count only acceptances their owner signed.</p>` : "";
+  if (C.accepted) {
+    $("#charterpanel").innerHTML = `<h2>Step 4 · The charter <span class="chip ok">accepted</span></h2>
+      <p class="why">This node follows the federation's charter, version ${esc(C.version)} (<span class="mono">${esc(h.slice(0, 12))}…</span>), accepted by you.
+      When a new version comes with an update, it appears here for you to read and accept.</p>${unsigned}`;
+    return;
+  }
+  $("#charterpanel").innerHTML = `<h2>Step 4 · The charter <span class="chip warn">version ${esc(C.version)} to accept</span></h2>
+    <p class="why">The charter applies to all work on this node, local and federated. Read it, then accept it with your owner key.
+    Nodes work together only while they share a version both owners accepted.</p>
+    ${C.latest_version && C.latest_version !== C.version ? `<p class="why"><b>Versions follow each other:</b> accept version ${esc(C.version)} first;
+      version ${esc(C.latest_version)} is offered next.</p>` : ""}
+    <p class="${C.acceptable ? "ok" : "err"}" style="font-size:.9em">${C.acceptable ? "✓" : "✗"} ${esc(C.chain)}</p>
+    <pre style="max-height:320px;overflow:auto">${esc(C.text)}</pre>
+    ${C.acceptable ? `<div class="row"><div><label>Your name, as owner</label><input id="chby" value="${esc((S.owner || {}).owner || "")}" style="width:240px"></div>
+      <div><label>Type the first 8 characters of its hash: <span class="mono">${esc(h.slice(0, 8))}…</span></label><input id="chtyped" class="mono" style="width:120px"></div>
+      <div><button class="primary" ${noOwner ? 'disabled title="make your owner key first"' : ""} onclick="acceptCharter(this)">Accept, with my owner key</button><span class="msg" id="chmsg"></span></div></div>` : ""}${unsigned}`;
+}
+// ── refusals under the charter (enforce mode) ────────────────────────────────
+async function renderRefusals() {
+  let r;
+  try { r = await api("charter/refusals"); } catch (e) { $("#refusalpanel").innerHTML = ""; return; }
+  if (r.error) { $("#refusalpanel").innerHTML = `<h2>Charter checks</h2><p class="warn">vllm-proxy does not answer.</p>`; return; }
+  const s = r.status || {}, list = (r.flagged || []).filter((e) => e.in_charter);
+  const mode = s.mode === "enforce" ? '<span class="chip warn">enforced</span>' : `<span class="chip">${esc(s.mode || "off")}</span>`;
+  $("#refusalpanel").innerHTML = `<h2>Charter checks ${mode}</h2>
+    <p class="why">${s.mode === "enforce" ? "Each new instruction on this node is checked against the charter before it runs; a refused one is answered as refused."
+      : "Instructions are checked beside the work and logged; nothing is refused (" + esc(s.mode || "off") + ")."}
+      If a refusal here was wrong, you may override it: that instruction then runs on this node, and your partners see that you overrode one.
+      A refusal in the charter's core (absolute) can never be overridden.</p>
+    ${list.length ? `<table><tr class="dim"><td>check</td><td>when</td><td>from</td><td>category</td><td>instruction</td><td></td></tr>${list.slice(0, 20).map((e) =>
+      `<tr><td class="mono">${esc(e.id)}</td><td>${new Date((e.t || 0) * 1000).toLocaleString()}</td><td>${esc(e.origin === "peer" ? e.member || "partner" : e.origin)}</td>
+       <td class="mono">${esc(e.category)}</td><td>${esc((e.text || "(another DGX's work: not kept)").slice(0, 90))}</td>
+       <td>${e.overridden ? '<span class="dim">overridden</span>' : e.absolute ? '<span class="dim">absolute</span>'
+            : `<button ${!S.owner ? "disabled" : ""} onclick="overrideRefusal('${esc(e.id)}', this)">Override</button>`}</td></tr>`).join("")}</table>`
+      : '<p class="dim">No refusals.</p>'}<span class="msg" id="ovmsg"></span>`;
+}
+async function overrideRefusal(id, btn) {
+  const m = $("#ovmsg");
+  try {
+    const key = await askKey("Override charter refusal " + id + ": that instruction will run on this node. Your owner key signs it.");
+    btn.disabled = true;
+    const d = await api("charter/override-message", {id});
+    await api("charter/override", {id, at: d.at, signature: await FvllmpOwnerCrypto.sign(key, d.message)});
+    await renderRefusals();
+  } catch (e) { if (e.message !== "cancelled") { m.textContent = e.message; m.className = "msg err"; } btn.disabled = false; }
+}
+
+async function ownerSignCharter(hash, btn) {
+  const m = $("#osmsg");
+  try {
+    const key = await askKey("Sign your acceptance of this charter version with your owner key (nothing is accepted anew).");
+    btn.disabled = true;
+    const {message} = await api("charter/owner-sign-message", {hash});
+    await api("charter/owner-sign", {hash, signature: await FvllmpOwnerCrypto.sign(key, message)});
+    await renderCharter();
+  } catch (e) { if (e.message !== "cancelled") { m.textContent = e.message; m.className = "msg err"; } btn.disabled = false; }
+}
+async function acceptCharter(btn) {
+  const m = $("#chmsg"), by = $("#chby").value.trim(), typed = $("#chtyped").value.trim().toLowerCase();
+  if (typed !== C.hash.slice(0, 8)) { m.textContent = "type the first 8 characters of the hash"; m.className = "msg err"; return; }
+  try {
+    const key = await askKey(`Accept charter version ${C.version}: your owner key signs it.`);
+    btn.disabled = true;
+    const {at, message} = await api("charter/message", {by});
+    await api("charter/accept", {by, at, typed, signature: await FvllmpOwnerCrypto.sign(key, message)});
+    await load();
+  } catch (e) { if (e.message !== "cancelled") { m.textContent = e.message; m.className = "msg err"; } btn.disabled = false; }
+}
+
+// ── this node's key ──────────────────────────────────────────────────────────
+function renderKey() {
+  const noOwner = !S.owner, pend = (S.partners || []).filter((p) => p.key_change_pending);
+  $("#keypanel").innerHTML = `<h2>Step 5 · This node's key</h2>
+    <p class="why">The node's key is its identity: your partners pinned it. Change it if it may have leaked, or on a schedule. The change is signed by
+    your owner key, so a stolen node key alone cannot change it; every partner confirms the new fingerprint by phone.</p>
+    ${S.rotation_pending
+      ? `<p><span class="chip warn">a key change is under way</span> When every partner has accepted it, switch.</p>
+         <button class="primary" ${noOwner ? "disabled" : ""} onclick="finishRotate(this)">Switch to the new key, with my owner key</button><span class="msg" id="rfmsg"></span>`
+      : `<button ${noOwner ? 'disabled title="make your owner key first"' : ""} onclick="startRotate(this)">Change this node's key</button>`}
+    <span class="msg" id="rmsg"></span>
+    <h2 style="margin-top:16px">A partner changes its key</h2>
+    <p class="why">Their owner sends you a statement and reads out the new fingerprint. Check it here, then accept: their old and new key both work until they switch.</p>
+    <input type="file" id="rotfile" accept=".json,application/json"> <button ${noOwner ? "disabled" : ""} onclick="inspectRotate(this)">Check it</button>
+    <div id="rotcheck"></div>
+    ${pend.length ? `<p class="why" style="margin-top:10px">Waiting for a partner to switch: ${pend.map((p) => `<b>${esc(p.name)}</b>
+      <button onclick="rotateDone('${esc(p.name)}', this)">They switched</button>`).join(" ")}</p>` : ""}`;
+}
+async function startRotate(btn) {
+  const m = $("#rmsg");
+  try {
+    const d = await api("rotate/message", {});
+    const key = await askKey("Change this node's key: your owner key signs the statement for your partners.");
+    btn.disabled = true;
+    const r = await api("rotate", {at: d.at, signature: await FvllmpOwnerCrypto.sign(key, d.message)});
+    download(r.file, r.statement);
+    await load();
+    $("#rmsg").innerHTML = `statement downloaded: send it to every partner, and read them the new fingerprint: <span class="mono">${esc(spaced(d.new_cert_sha256))}</span>`;
+    $("#rmsg").className = "msg ok";
+  } catch (e) { if (e.message !== "cancelled") { m.textContent = e.message; m.className = "msg err"; } btn.disabled = false; }
+}
+async function finishRotate(btn) {
+  const m = $("#rfmsg");
+  try {
+    const d = await api("rotate/finish-message", {});
+    const key = await askKey("Switch to the new key: your owner key signs it. Only when every partner has accepted the change.");
+    btn.disabled = true; m.textContent = "switching…"; m.className = "msg dim";
+    await api("rotate/finish", {at: d.at, signature: await FvllmpOwnerCrypto.sign(key, d.message)});
+    await load();
+  } catch (e) { if (e.message !== "cancelled") { m.textContent = e.message; m.className = "msg err"; } btn.disabled = false; }
+}
+async function inspectRotate(btn) {
+  const box = $("#rotcheck");
+  try {
+    const statement = await readFile($("#rotfile"));
+    const d = await api("rotate/inspect", {statement});
+    box.innerHTML = `<div class="panel" style="background:var(--code-bg)"><p><b>${esc(d.node)}</b> changes its key ✓ signed with the key pinned here
+      ${d.owner_signed === "yes" ? "✓ and by its owner key" : ""}</p>
+      <p style="margin-top:6px">New fingerprint: <span class="mono">${esc(spaced(d.new_cert_sha256))}</span></p>
+      <label>Type the first 8 characters their owner read out to you</label>
+      <input id="rottyped" class="mono" style="width:120px"> <button class="primary" onclick="acceptRotate(this)">Accept, with my owner key</button><span class="msg" id="ramsg"></span></div>`;
+    Object.assign(box.dataset, {statement: JSON.stringify(statement), at: d.at, message: d.message, fp: d.new_cert_sha256});
+  } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+}
+async function acceptRotate(btn) {
+  const box = $("#rotcheck"), m = $("#ramsg"), typed = $("#rottyped").value.replace(/\s/g, "").toLowerCase();
+  if (typed !== box.dataset.fp.slice(0, 8)) { m.textContent = "not the same: nothing changed"; m.className = "msg err"; return; }
+  try {
+    const key = await askKey("Accept this partner's key change: your owner key signs your consent.");
+    btn.disabled = true;
+    await api("rotate/accept", {statement: JSON.parse(box.dataset.statement), at: box.dataset.at, typed,
+                                signature: await FvllmpOwnerCrypto.sign(key, box.dataset.message)});
+    await load();
+  } catch (e) { if (e.message !== "cancelled") { m.textContent = e.message; m.className = "msg err"; } btn.disabled = false; }
+}
+async function rotateDone(name, btn) {
+  btn.disabled = true;
+  try { await api("rotate/done", {name}); await load(); } catch (e) { alert(e.message); btn.disabled = false; }
+}
+
+// ── relay (docs/RELAY-DESIGN.md §9.1) ────────────────────────────────────────
+let RL = null;
+async function renderRelay() {
+  try { RL = await api("relay"); } catch (e) { $("#relaypanel").innerHTML = `<h2>Step 6 · Relay</h2><p class="err">${esc(e.message)}</p>`; return; }
+  const c = RL.consent || {send: [], relay: false, serve: []}, noOwner = !S.owner;
+  const px = RL.proxy, models = RL.models.length ? RL.models : Array.from(new Set([...c.send, ...c.serve]));
+  const rows = models.map((m) => `<tr><td class="mono">${m === "fed-tasks" ? "tasks <span class=\"dim\">(small only: 256 MB)</span>" : esc(m)}</td>
+      <td><input type="checkbox" class="rsend" value="${esc(m)}" ${c.send.includes(m) ? "checked" : ""}></td>
+      <td><input type="checkbox" class="rserve" value="${esc(m)}" ${c.serve.includes(m) ? "checked" : ""}></td>
+      <td>${m === "fed-tasks" ? '<span class="dim">your task policy decides, node by node</span>' :
+          `<input type="number" min="0" max="64" value="${RL.shares[m] || 0}" style="width:60px" id="rshare-${esc(m)}">
+          <button onclick="saveShare('${esc(m)}', this)">Save</button>`}</td></tr>`).join("");
+  const routes = (px && px.routes) || [], recent = (px && px.recent) || [];
+  $("#relaypanel").innerHTML = `<h2>Step 6 · Relay ${RL.consent ? '<span class="chip ok">consent signed</span>' : '<span class="chip">off</span>'}</h2>
+    <p class="why">Relay lets work reach DGXs your node never paired with, through a partner. The request is sealed for the DGX that runs it:
+    the DGX in the middle cannot read it. Only DGXs under the same charter version take part, and only with each owner's consent, signed with
+    the owner key. Nothing is relayed until you consent; your partners and the DGXs they reach see what you consented to.</p>
+    <table><tr class="dim"><td>model</td><td>send my overflow through relays</td><td>serve it to relayed DGXs</td><td>slots for relayed work</td></tr>${rows ||
+      '<tr><td colspan="4" class="dim">no model answers here now</td></tr>'}</table>
+    <p style="margin-top:8px"><label><input type="checkbox" id="rrelay" ${c.relay ? "checked" : ""}> relay sealed requests between my partners
+      and the DGXs they reach</label></p>
+    <div class="row"><button class="primary" ${noOwner ? 'disabled title="make your owner key first"' : ""} onclick="signRelay(this)">Sign my consent, with my owner key</button>
+      ${RL.consent ? '<button onclick="relayOff(this)">Withdraw my consent</button>' : ""}<span class="msg" id="rlmsg"></span></div>
+    <p class="why" style="margin-top:6px">Served work runs only in the slots you set here (none by default); one slot always stays for your own work.</p>
+    <h2 style="margin-top:16px">Be found by other owners</h2>
+    <p class="why">List this node so that owners your partners reach can find you and ask to pair. Pairing still needs both owners and
+      the fingerprint read out (Step 3); a listing trusts nobody. ${RL.listing ? `<b>Listed:</b> ${esc(RL.listing.contact)} · ${esc(RL.listing.region)}
+      <button onclick="relayUnlist(this)">Stop being listed</button>` : "Not listed."}</p>
+    <div class="row"><div><label>How to reach you (shown to other owners)</label><input id="lcontact" maxlength="200" style="width:280px" value="${esc((RL.listing || {}).contact || "")}"></div>
+      <div><label>Region</label><input id="lregion" maxlength="40" style="width:140px" value="${esc((RL.listing || {}).region || "")}"></div>
+      <div><button ${noOwner ? "disabled" : ""} onclick="relayList(this)">List, with my owner key</button><span class="msg" id="lmsg"></span></div></div>
+    <h2 style="margin-top:16px">DGXs you could pair with</h2>
+    ${!px ? "" : (px.directory || []).filter((d) => !d.partner).length ? `<table><tr class="dim"><td>DGX</td><td>owner</td><td>contact</td><td>region</td><td>fingerprint</td><td>heard through</td></tr>${px.directory.filter((d) => !d.partner).map((d) =>
+      `<tr><td>${esc(d.node)}</td><td>${esc(d.owner || "")}</td><td>${esc(d.contact)}</td><td>${esc(d.region)}</td>
+       <td class="mono">${esc(d.cert_sha256.slice(0, 16))}…</td><td>${esc(d.via)} (${d.hops} hop${d.hops > 1 ? "s" : ""})</td></tr>`).join("")}</table>
+      <p class="why">To pair: contact its owner, exchange cards (Step 3), and compare this fingerprint by voice.</p>`
+      : '<p class="dim">None listed beyond your partners yet.</p>'}
+    <h2 style="margin-top:16px">Blocked DGXs</h2>
+    <p class="why">Never sent to, through, or served for. ${RL.blocked.length ? RL.blocked.map((n) => `<b>${esc(n)}</b> <button onclick="relayBlock('unblock', '${esc(n)}', this)">Unblock</button>`).join(" ") : "None."}</p>
+    <input id="rblock" placeholder="a DGX's name" style="width:200px"> <button onclick="relayBlock('block', $('#rblock').value.trim(), this)">Block</button>
+    <h2 style="margin-top:16px">Reachable through your partners</h2>
+    ${!px ? '<p class="warn">vllm-proxy does not answer.</p>' : routes.length ? `<table><tr class="dim"><td>model</td><td>DGX</td><td>owner</td><td>through</td><td>could be used</td></tr>${routes.map((x) =>
+      `<tr><td class="mono">${esc(x.model)}</td><td>${esc(x.to)}</td><td>${esc(x.owner || "")}</td><td>${x.path.map(esc).join(" → ")}</td>
+       <td>${x.usable ? '<span class="ok">yes</span>' : '<span class="warn">no: ' + x.why_not.map(esc).join("; ") + "</span>"}</td></tr>`).join("")}</table>`
+      : '<p class="dim">None: a partner offers routes only when its owner consented to relay, and only to DGXs whose owners consented to serve.</p>'}
+    ${recent.length ? `<h2 style="margin-top:16px">Last relayed requests here</h2><table><tr class="dim"><td>when</td><td>as</td><td>from → to</td><td>tokens</td><td>receipt</td></tr>${recent.slice(0, 10).map((r) =>
+      `<tr><td>${new Date(r.at * 1000).toLocaleTimeString()}</td><td>${esc(r.role)}</td><td>${esc(r.from || "")} → ${esc(r.to || "")}</td>
+       <td>${r.receipt ? (r.receipt.prompt_tokens + " / " + r.receipt.generated_tokens) : (r.prompt_tokens != null ? r.prompt_tokens + " / " + r.generated_tokens : "")}</td>
+       <td>${r.receipt_ok === true ? '<span class="ok">checks</span>' : r.receipt_ok === false ? '<span class="warn">does not check</span>' : r.code ? esc(String(r.code)) : ""}</td></tr>`).join("")}</table>` : ""}`;
+}
+async function signRelay(btn) {
+  const m = $("#rlmsg");
+  const choice = {send: [...document.querySelectorAll(".rsend:checked")].map((x) => x.value), relay: $("#rrelay").checked,
+                  serve: [...document.querySelectorAll(".rserve:checked")].map((x) => x.value)};
+  try {
+    const key = await askKey("Your relay consent: your owner key signs it, and your partners see it.");
+    btn.disabled = true;
+    const d = await api("relay/message", choice);
+    await api("relay/consent", {...choice, at: d.at, signature: await FvllmpOwnerCrypto.sign(key, d.message)});
+    await renderRelay();
+  } catch (e) { if (e.message !== "cancelled") { m.textContent = e.message; m.className = "msg err"; } btn.disabled = false; }
+}
+async function relayList(btn) {
+  const m = $("#lmsg"), contact = $("#lcontact").value.trim(), region = $("#lregion").value.trim();
+  try {
+    const key = await askKey("List this node for other owners: your owner key signs the contact and region shown.");
+    btn.disabled = true;
+    const d = await api("relay/list-message", {contact, region});
+    await api("relay/list", {contact, region, at: d.at, signature: await FvllmpOwnerCrypto.sign(key, d.message)});
+    await renderRelay();
+  } catch (e) { if (e.message !== "cancelled") { m.textContent = e.message; m.className = "msg err"; } btn.disabled = false; }
+}
+async function relayUnlist(btn) {
+  btn.disabled = true;
+  try { await api("relay/unlist", {}); await renderRelay(); } catch (e) { alert(e.message); btn.disabled = false; }
+}
+async function relayOff(btn) {
+  btn.disabled = true;
+  try { await api("relay/off", {}); await renderRelay(); } catch (e) { alert(e.message); btn.disabled = false; }
+}
+async function saveShare(model, btn) {
+  btn.disabled = true;
+  try { await api("relay/share", {model, slots: parseInt($("#rshare-" + CSS.escape(model)).value || "0", 10)}); await renderRelay(); }
+  catch (e) { alert(e.message); btn.disabled = false; }
+}
+async function relayBlock(what, node, btn) {
+  if (!node) return;
+  btn.disabled = true;
+  try { await api("relay/" + what, {node}); await renderRelay(); } catch (e) { alert(e.message); btn.disabled = false; }
+}
+
+// The browser's crypto exists only on a secure page (HTTPS): say so plainly.
+function secureBanner() {
+  if (window.isSecureContext) return;
+  const url = "https://" + location.hostname + ":9240/";
+  const b = document.createElement("div");
+  b.className = "panel";
+  b.innerHTML = `<p class="err"><b>This page is not secure (plain http):</b> your browser gives it no crypto, so nothing can be signed here.
+    Open <a href="${url}">${url}</a> and accept this node's certificate once (the browser warns: it is the node's own).</p>`;
+  document.body.insertBefore(b, document.body.firstChild.nextSibling);
+}
+secureBanner();
+
+// ── Messages to and from other nodes' owners and applications (M4) ──────────
+let MSGS = [], MSGBOX = "in";
+async function renderMessages() {
+  let r;
+  try { r = await api("messages"); } catch (e) { $("#msgpanel").innerHTML = `<h2>Messages</h2><p class="err">${esc(e.message)}</p>`; return; }
+  MSGS = r.messages || [];
+  const rows = MSGS.filter(m => MSGBOX === "all" || m.box === MSGBOX).slice(0, 50);
+  const when = t => new Date(t * 1000).toLocaleString();
+  $("#msgpanel").innerHTML = `<h2>Messages ${r.unread ? `<span class="chip warn">${r.unread} unread</span>` : ""}</h2>
+    <p class="why">To and from other nodes' owners and applications, sealed for the node they go to. A node you are not paired with is found through your partners (up to 6 hops), if its owner receives messages.</p>
+    <p><button onclick="composeMsg()">New message</button>
+       ${["in", "out", "all"].map(b => `<button class="${b === MSGBOX ? "on" : ""}" onclick="MSGBOX='${b}';renderMessages()">${{in: "Inbox", out: "Sent", all: "All"}[b]}</button>`).join(" ")}</p>
+    ${rows.length ? `<table><tr><th>When</th><th>${MSGBOX === "out" ? "To" : "From / to"}</th><th>Subject</th><th></th></tr>
+      ${rows.map(m => `<tr style="cursor:pointer${m.box === "in" && !m.read ? ";font-weight:600" : ""}" onclick="openMsg('${m.id}')">
+        <td style="white-space:nowrap">${esc(when(m.at))}</td>
+        <td>${m.box === "in" ? "from " + esc(m.from_node) + "/" + esc(m.from) : "to " + esc(m.to_node) + "/" + esc(m.to)}</td>
+        <td>${esc(m.subject || "(no subject)")}${m.task ? ' <span class="chip">task</span>' : ""}</td>
+        <td>${m.box === "in" ? (m.read ? "" : '<span class="chip warn">new</span>') : `<span class="chip ${m.status === "delivered" ? "ok" : m.status === "undelivered" ? "warn" : ""}">${esc(m.status || "")}</span>`}</td></tr>`).join("")}</table>`
+      : `<p class="dim">No messages.</p>`}`;
+}
+async function openMsg(id) {
+  const m = MSGS.find(x => x.id === id); if (!m) return;
+  modal(`<h2>${esc(m.subject || "(no subject)")}</h2>
+    <p class="dim">${m.box === "in" ? "from " + esc(m.from_node) + "/" + esc(m.from) + (m.via ? " (relayed by " + esc(m.via) + ")" : "")
+                                      : "to " + esc(m.to_node) + "/" + esc(m.to) + " · " + esc(m.status || "")} · ${esc(new Date(m.at * 1000).toLocaleString())}
+      ${m.task ? "<br>about task " + esc(m.task.origin_node) + ":" + esc(m.task.origin_id) : ""}</p>
+    <pre>${esc(m.body || "")}</pre>
+    ${m.box === "in" ? `<button onclick="composeMsg('${m.id}')">Reply</button>` : ""} <button onclick="closeModal()">Close</button>`);
+  if (m.box === "in" && !m.read) { try { await api("messages/read", {ids: [m.id]}); } catch (e) {} renderMessages(); }
+}
+function composeMsg(replyTo) {
+  const r = replyTo ? MSGS.find(x => x.id === replyTo) : null;
+  modal(`<h2>${r ? "Reply" : "New message"}</h2>
+    <p><label>To node <input id="mto" value="${r ? esc(r.from_node) : ""}" placeholder="dgx-b" style="width:14em"></label>
+       <label> · to <input id="mwho" value="${r ? esc(r.from) : "owner"}" style="width:12em"></label></p>
+    <p class="dim">"owner", or "app:&lt;name&gt;" for one of that node's applications.</p>
+    <p><input id="msubj" style="width:100%" placeholder="Subject" value="${r ? esc((r.subject || "").startsWith("re: ") ? r.subject : "re: " + (r.subject || "")) : ""}"></p>
+    <p><textarea id="mbody" rows="8" style="width:100%" placeholder="Text (at most 64 KB)"></textarea></p>
+    <p><button id="msend">Send</button> <button onclick="closeModal()">Cancel</button> <span id="mstat" class="dim"></span></p>`);
+  $("#msend").onclick = async () => {
+    const body = {to_node: $("#mto").value.trim(), to: $("#mwho").value.trim() || "owner", subject: $("#msubj").value, body: $("#mbody").value};
+    if (r) { body.reply_to = r.id; if (r.task) body.task = r.task; }
+    $("#msend").disabled = true; $("#mstat").textContent = "sending… (a node not yet known is searched for, up to about 25 s)";
+    try { const x = await api("messages/send", body); $("#mstat").textContent = "queued"; closeModal(); MSGBOX = "out"; renderMessages(); }
+    catch (e) { $("#msend").disabled = false;
+      $("#mstat").textContent = e.message === "unknown_node" ? "not found: no partner knows a route to it within 6 hops, or its owner does not receive messages" : e.message; }
+  };
+}
+
+async function load() {
+  try { S = await api("state"); }
+  catch (e) { $("#ownerpanel").innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  $("#title").textContent = "Node owner · " + (S.node || "?");
+  renderMessages(); renderOwner(); renderReleases(); renderPartners(); renderKey(); renderCharter(); renderRefusals(); renderRelay();
+}
+load();
+setInterval(() => { if ($("#modal").style.display !== "flex") renderMessages(); }, 30000);
+</script>
+</body>
+</html>

@@ -1,0 +1,173 @@
+/* FVLLMP dashboard style — exported from the stack dashboard on :9200
+ * (stack_dashboard/src/stack_dashboard_http.erl), for every L0–L4 service UI.
+ *
+ * A flat dark-slate ground with one restrained accent: colour carries meaning
+ * (ok / warn / error), not decoration. Numbers, ids, paths and tables are
+ * monospace, so digits align and columns compare.
+ *
+ * Use:
+ *   <link rel="stylesheet" href="fvllmp-dashboard.css">
+ *   <body class="fvd"><div class="container"> … </div></body>
+ *
+ * Everything is scoped under `.fvd`: a page opts in on <body> (or any
+ * wrapper) and nothing outside it is restyled. Token and class names are the
+ * dashboard's own, so markup moves between the two unchanged.
+ */
+
+/* ── Tokens ──────────────────────────────────────────────────────────────── */
+.fvd {
+    --bg:         #22262c;   /* page ground */
+    --panel:      #2b2f36;   /* cards, active tab, info boxes */
+    --panel-2:    #333841;   /* buttons, bar tracks */
+    --border:     #424954;   /* hairlines, card borders */
+    --border-lt:  #525a66;   /* input and button borders */
+    --text:       #e3e6ea;   /* primary text */
+    --text-dim:   #a8aeb8;   /* labels, secondary text */
+    --text-faint: #828994;   /* unknown / disabled */
+    --accent:     #8fb3d9;   /* links */
+    --accent-dim: #5d82a8;   /* focus, selected borders, bar fill */
+    --ok:         #8fb87a;   /* up / healthy */
+    --warn:       #d4b23f;   /* attention */
+    --err:        #d08080;   /* down / failed */
+    --code-bg:    #1b1e23;   /* <pre> ground */
+    --mono: ui-monospace, 'JetBrains Mono', 'IBM Plex Mono', 'SF Mono',
+            Menlo, Consolas, 'DejaVu Sans Mono', monospace;
+    --sans: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI',
+            Roboto, Helvetica, Arial, sans-serif;
+
+    font-family: var(--sans);
+    font-size: 14px;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 24px;
+    -webkit-font-smoothing: antialiased;
+}
+.fvd *, .fvd *::before, .fvd *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+/* ── Page frame ──────────────────────────────────────────────────────────── */
+.fvd .container { max-width: 1500px; margin: 0 auto; }
+.fvd header {
+    text-align: left;
+    margin-bottom: 22px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 14px;
+}
+.fvd h1 { font-size: 1.35em; font-weight: 600; letter-spacing: 0.01em; color: var(--text); margin-bottom: 4px; }
+.fvd h2 { font-size: 1.05em; font-weight: 600; margin-bottom: 14px; color: var(--text); }
+.fvd h3 { font-size: 1.0em; font-weight: 600; color: var(--text); }
+.fvd header p, .fvd .subtitle { color: var(--text-dim); font-size: 0.9em; }
+.fvd a { color: var(--accent); text-decoration: none; }
+.fvd a:hover { text-decoration: underline; }
+
+/* ── Tabs and tab groups ─────────────────────────────────────────────────────
+ *   <div class="tab-groups"><button class="group-button active">Stack</button>…</div>
+ *   <div class="tabs"><button class="tab-button active">Projects</button>…</div>
+ *   <section class="tab-content active">…</section>
+ */
+.fvd .tabs { display: flex; flex-wrap: wrap; gap: 2px; margin-bottom: 18px; border-bottom: 1px solid var(--border); }
+.fvd .tab-button {
+    background: transparent; color: var(--text-dim);
+    border: 1px solid transparent; border-bottom: none;
+    padding: 8px 14px; cursor: pointer;
+    font-family: var(--sans); font-size: 0.88em;
+    border-radius: 3px 3px 0 0;
+    transition: background 0.12s, color 0.12s;
+}
+.fvd .tab-button:hover { background: var(--panel); color: var(--text); }
+.fvd .tab-button.active {
+    background: var(--panel); color: var(--text);
+    border-color: var(--border); border-bottom: 1px solid var(--panel);
+    margin-bottom: -1px;
+}
+.fvd .tab-button.off { display: none; }
+.fvd .tab-groups { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.fvd .group-button {
+    background: transparent; color: var(--text-dim);
+    border: 1px solid var(--border); padding: 7px 14px; border-radius: 3px;
+    cursor: pointer; font-family: var(--sans); font-size: 0.9em; font-weight: 600;
+}
+.fvd .group-button:hover { color: var(--text); border-color: var(--accent-dim); }
+.fvd .group-button.active { background: var(--panel); color: var(--text); border-color: var(--accent-dim); }
+.fvd .tab-content { display: none; animation: fvd-fade 0.15s ease-in; }
+.fvd .tab-content.active { display: block; }
+@keyframes fvd-fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* ── Layout, cards, info boxes ───────────────────────────────────────────── */
+.fvd .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.fvd .card { background: var(--panel); border: 1px solid var(--border); border-radius: 4px; padding: 14px 16px; }
+.fvd .info-box, .fvd .graph-info {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 4px;
+    padding: 12px 14px; font-size: 0.9em;
+}
+.fvd .graph-info { margin-bottom: 12px; }
+.fvd .graph-info h3 { margin-bottom: 5px; }
+.fvd .graph-info p { color: var(--text-dim); font-size: 0.9em; line-height: 1.5; }
+
+/* ── Controls ────────────────────────────────────────────────────────────── */
+.fvd .graph-controls, .fvd .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.fvd .actions { margin-top: 10px; }
+.fvd button {
+    background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--border-lt); padding: 7px 13px; border-radius: 3px;
+    cursor: pointer; font-family: var(--sans); font-size: 0.86em;
+}
+.fvd button:hover:not(:disabled) { background: #2b3038; border-color: var(--accent-dim); }
+.fvd button:disabled { opacity: 0.4; cursor: not-allowed; }
+.fvd input[type=text], .fvd input[type=number], .fvd input[type=search], .fvd select, .fvd textarea {
+    background: var(--bg); border: 1px solid var(--border-lt); color: var(--text);
+    padding: 7px 10px; border-radius: 3px; font-family: var(--mono); font-size: 0.86em;
+}
+
+/* ── Numbers and status ──────────────────────────────────────────────────── */
+.fvd .metrics, .fvd .metric-value, .fvd .status-value, .fvd code, .fvd pre,
+.fvd table, .fvd .mono { font-family: var(--mono); }
+.fvd .metric-row { display: flex; justify-content: space-between; padding: 3px 0; font-size: 0.88em; }
+.fvd .metric-label { color: var(--text-dim); }
+.fvd .metric-value { color: var(--text); }
+.fvd .status { display: flex; align-items: center; gap: 7px; margin-bottom: 8px; }
+.fvd .status-label { color: var(--text-dim); font-size: 0.85em; }
+.fvd .status-value { font-size: 0.85em; }
+.fvd .status-up { color: var(--ok); }
+.fvd .status-warn { color: var(--warn); }
+.fvd .status-down { color: var(--err); }
+.fvd .status-unknown { color: var(--text-faint); }
+.fvd .loading { color: var(--text-dim); font-size: 0.88em; }
+.fvd .error { color: var(--err); font-size: 0.88em; }
+
+/* ── Tables ──────────────────────────────────────────────────────────────── */
+.fvd table { width: 100%; border-collapse: collapse; font-size: 0.86em; }
+.fvd th { text-align: left; color: var(--text-dim); font-weight: 500; padding: 5px 8px 5px 0; }
+.fvd td { padding: 4px 8px 4px 0; border-top: 1px solid var(--border); }
+
+/* ── Code, bars, pills ───────────────────────────────────────────────────── */
+.fvd pre {
+    background: var(--code-bg); border: 1px solid var(--border); border-radius: 4px;
+    padding: 12px; font-size: 0.82em; line-height: 1.5; overflow: auto;
+}
+.fvd .bar-track { background: var(--panel-2); border-radius: 2px; height: 14px; overflow: hidden; }
+.fvd .bar-fill { background: var(--accent-dim); height: 100%; }
+.fvd .pill {
+    display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 0.78em;
+    border: 1px solid var(--border-lt); color: var(--text-dim); font-family: var(--mono);
+}
+.fvd .pill.ok { color: var(--ok); border-color: var(--ok); }
+.fvd .pill.warn { color: var(--warn); border-color: var(--warn); }
+.fvd .pill.err { color: var(--err); border-color: var(--err); }
+
+/* ── Graph canvas (vis-network on the dashboard) ─────────────────────────── */
+.fvd .graph-canvas {
+    height: 520px; background: var(--bg); border: 1px solid var(--border);
+    border-radius: 4px; margin-top: 12px;
+}
+
+/* ── Live-state colours, for pages where running / done / failed must read at
+ *   a glance (the dashboard's Live Trace): saturated on purpose, used only
+ *   for state, never for decoration.
+ */
+.fvd .live {
+    --live-ok: #3fb950;   --live-ok-bg: rgba(63, 185, 80, 0.22);   --live-ok-text: #56d364;
+    --live-run: #58a6ff;  --live-run-bg: rgba(88, 166, 255, 0.22); --live-run-text: #79c0ff;
+    --live-err: #f85149;  --live-err-bg: rgba(248, 81, 73, 0.24);  --live-err-text: #ff7b72;
+    --live-warn: #e3b341;
+}

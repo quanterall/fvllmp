@@ -1,0 +1,21 @@
+# The owner agent (docs/OWNER-KEY.md): the dashboard's Owner tab. Runs as
+# fvllmp, on loopback only, behind the gate's :9240.
+[Unit]
+Description=FVLLMP owner agent: the node owner's acts from the dashboard
+After=network-online.target docker.service
+
+[Service]
+User=fvllmp
+Group=fvllmp
+EnvironmentFile=/home/fvllmp/.local/share/fvllmp/owner-agent/env
+Environment=HOME=/home/fvllmp
+WorkingDirectory=/home/fvllmp/dgx-spark
+ExecStart=/home/fvllmp/.local/share/fvllmp/owner-agent/rel/bin/owner_agent foreground
+Restart=on-failure
+RestartSec=5
+MemoryMax=512M
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

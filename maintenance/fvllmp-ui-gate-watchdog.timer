@@ -1,0 +1,9 @@
+[Unit]
+Description=Every 2 minutes: is the FVLLMP login gate running?
+
+[Timer]
+OnBootSec=90s
+OnUnitInactiveSec=2min
+
+[Install]
+WantedBy=timers.target

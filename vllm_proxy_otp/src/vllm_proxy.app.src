@@ -1,0 +1,18 @@
+{application, vllm_proxy, [
+    {description,  "vLLM proxy for Claude Code and autonomous agents"},
+    {vsn,          "1.0.0"},
+    {registered,   [vllm_proxy_sup, vllm_config, vllm_stats, vllm_proc,
+                    vllm_compaction_limiter, vllm_scheduler, vllm_federation]},
+    {mod,          {vllm_proxy_app, []}},
+    {applications, [
+        kernel,
+        stdlib,
+        crypto,
+        public_key,
+        ssl,
+        cowboy,
+        gun,
+        jiffy
+    ]},
+    {env, []}
+]}.
