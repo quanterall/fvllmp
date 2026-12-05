@@ -1,4 +1,4 @@
-# FVLLMP
+# FVLLMP: Federated Virtual Large Language Models with Memory and Pearl
 
 **FVLLMP turns an NVIDIA DGX Spark into a node of a federation of independent
 machines.** Each node runs local language models with agent memory for its
